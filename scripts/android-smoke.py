@@ -106,7 +106,7 @@ def main():
     check('1 logged activity uses this category')
     tap('Move activities to Personal', exact=True)
     tap('Delete category', exact=True)
-    tap('Delete', exact=True)
+    tap('DELETE', klass='android.widget.Button', exact=True)
     wait_node('Add category', exact=True)
     adb('shell','am','force-stop',PKG)
     start()
