@@ -17,6 +17,8 @@ jobs:
         model: [openai/gpt-oss-20b, openai/gpt-oss-120b, qwen/qwen3.8-27b]
     steps:
       - uses: actions/checkout@v4
+      - name: Install official Groq Python SDK
+        run: python3 -m pip install --disable-pip-version-check groq
       - name: Run synthetic diary benchmark (42 requests)
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

@@ -1,5 +1,6 @@
 """Chronos synthetic diary benchmark; no app code is modified."""
-import json, time, statistics, re, os, sys, urllib.request, urllib.error
+import json, time, statistics, re, os, sys
+from groq import Groq, APIStatusError
 def a(aliases,m,s=None,d='today',c='personal'):return [aliases.split('|'),m,s,d,c]
 cases=[
 ("I slept for an hour.",[a('sleep|slept|nap',60)],False),
@@ -146,29 +147,28 @@ def summarize(results, field):
     n=len(results); d=sum(x[field]["denominator"] for x in results)
     return dict(cases=n, full_pass=sum(x[field]["perfect"] for x in results), count=sum(x[field]["count_ok"] for x in results), clarification=sum(x[field]["clarify_ok"] for x in results), fields={k:[sum(x[field]["fields"][k] for x in results),d] for k in results[0][field]["fields"]}, mean_seconds=round(statistics.mean(x["seconds"] for x in results if not x["error"]),3) if any(not x["error"] for x in results) else None, errors=sum(bool(x["error"]) for x in results))
 
-def request_model(key, model, sentence):
+def request_model(client, model, sentence):
     payload={"model":model,"messages":[{"role":"system","content":prompt},{"role":"user","content":sentence}],"temperature":0,"max_completion_tokens":768,"reasoning_effort":"low","include_reasoning":False,"response_format":{"type":"json_schema","json_schema":{"name":"activity_log","strict":True,"schema":schema}}}
-    req=urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
-    with urllib.request.urlopen(req,timeout=60) as resp:
-        r=json.load(resp)
-    raw=r["choices"][0]["message"]["content"]
-    return json.loads(raw),r.get("usage",{}),r.get("model",model)
+    r=client.chat.completions.create(**payload)
+    raw=r.choices[0].message.content
+    return json.loads(raw),r.usage.model_dump() if r.usage else {},r.model
 
 def run(model):
     key=os.environ.get("GROQ_API_KEY", "").strip()
     if not key: sys.exit("GROQ_API_KEY repository secret not available; no request made.")
     if model not in MODELS: sys.exit("Unknown model")
+    client=Groq(api_key=key, timeout=60, max_retries=0)
     results=[]; cooldown=6.6; last=0.0
     for i,(sentence,gold,clarify) in enumerate(cases+fresh,1):
         time.sleep(max(0,cooldown-(time.monotonic()-last)))
         last=time.monotonic(); t=last; err=None; out={}; usage={}; resolved=model
         try:
-            out,usage,resolved=request_model(key,model,sentence)
-        except urllib.error.HTTPError as e:
+            out,usage,resolved=request_model(client,model,sentence)
+        except APIStatusError as e:
             # Do not print headers or bodies, which could accidentally contain secrets.
-            err=f"HTTP {e.code}"
+            err=f"HTTP {e.status_code}"
             # Only show a sanitized provider error, never the API key, headers, or input.
-            body=e.read(2048).decode("utf-8",errors="replace")
+            body=e.response.text[:2048]
             body=body.replace(key,"[redacted]")
             body=re.sub(r"gsk_[A-Za-z0-9_-]+","[redacted]",body)
             try:
@@ -179,7 +179,7 @@ def run(model):
                     print("HTTP_DIAGNOSTIC "+str(detail)[:250],flush=True)
             except (ValueError,AttributeError):
                 print("HTTP_DIAGNOSTIC non-JSON response: "+re.sub(r"<[^>]*>"," ",body)[:250],flush=True)
-            if e.code in (401,403,404,429):
+            if e.status_code in (401,403,404,429):
                 print(f"STOP {model} case {i}: {err}; no retry to avoid exhausting free quota",flush=True)
                 sys.exit(1)
         except Exception as e: err=type(e).__name__
