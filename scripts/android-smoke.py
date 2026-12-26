@@ -12,20 +12,20 @@ def snapshot():
     raw=adb('shell','cat','/sdcard/chronos-ui.xml')
     (ART/'latest.xml').write_text(raw)
     return list(ET.fromstring(raw).iter('node'))
-def wait_node(label=None, klass=None, timeout=60):
+def wait_node(label=None, klass=None, timeout=60, exact=False):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
         try:
             for n in snapshot():
                 texts=[n.get('text',''),n.get('content-desc','')]
-                if (label is None or any(t == label or label in t for t in texts)) and (klass is None or n.get('class')==klass):
+                if (label is None or any(t == label or (not exact and label in t) for t in texts)) and (klass is None or n.get('class')==klass):
                     return n
         except (subprocess.CalledProcessError, ET.ParseError):
             pass
         time.sleep(1)
     raise AssertionError(f'UI element not found: {label or klass}')
-def tap(label=None, klass=None):
-    n=wait_node(label,klass)
+def tap(label=None, klass=None, exact=False):
+    n=wait_node(label,klass,exact=exact)
     x1,y1,x2,y2=map(int,re.findall(r'\d+',n.get('bounds','')))
     adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
     time.sleep(.5)
@@ -98,6 +98,26 @@ def main():
     widgets=adb('shell','dumpsys','appwidget')
     assert 'ChronosWidgetProvider' in widgets,'Chronos widget provider is not listed'
     print('PASS: Android launcher widget provider registered',flush=True)
+    # Delete a default category with existing activities, move them to Personal,
+    # and verify both the activities and the deletion persist after a restart.
+    link('settings')
+    check('Categories')
+    tap('Delete Productive', exact=True)
+    check('1 logged activity uses this category')
+    tap('Move activities to Personal', exact=True)
+    tap('Delete category', exact=True)
+    tap('Delete', exact=True)
+    wait_node('Add category', exact=True)
+    adb('shell','am','force-stop',PKG)
+    start()
+    check('Coding')
+    check('1h 30m')
+    link('settings')
+    check('Categories')
+    assert not any(n.get('text')=='Productive' or n.get('content-desc')=='Delete Productive' for n in snapshot()),'Deleted category returned'
+    shot('09-category-deletion')
+    print('PASS: Category deletion and activity preservation after restart',flush=True)
+
     print('PASS: Manual logging, SQLite restart persistence, 24-hour timeline, reports, calendar, widget manual deep link',flush=True)
 if __name__=='__main__':
     try:

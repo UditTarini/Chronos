@@ -1,6 +1,7 @@
 import * as SQLite from 'expo-sqlite';
-import { DEFAULT_CATEGORIES, retentionCutoff, dateKey, validateDraft, type Activity, type Category, type Draft } from './domain';
+import { retentionCutoff, dateKey, validateDraft, type Activity, type Category, type Draft } from './domain';
 import { normalize } from './classifier';
+import { initializeCategories, deleteCategoryInTransaction } from './categoryStorage';
 let connection: Promise<SQLite.SQLiteDatabase> | undefined;
 async function initialize() {
   const db=await SQLite.openDatabaseAsync('chronos.db');
@@ -9,7 +10,7 @@ async function initialize() {
   CREATE TABLE IF NOT EXISTS activities(id TEXT PRIMARY KEY,title TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440),categoryId TEXT NOT NULL REFERENCES categories(id),date TEXT NOT NULL,startMinute INTEGER CHECK(startMinute IS NULL OR (startMinute >= 0 AND startMinute+minutes <= 1440)),createdAt INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS activity_day ON activities(date,createdAt);
   CREATE TABLE IF NOT EXISTS preferences(phrase TEXT PRIMARY KEY,categoryId TEXT NOT NULL REFERENCES categories(id),updatedAt TEXT NOT NULL);`);
-  for(const c of DEFAULT_CATEGORIES)await db.runAsync('INSERT OR IGNORE INTO categories(id,name,color) VALUES(?,?,?)',c.id,c.name,c.color);
+  await db.withTransactionAsync(async()=>{await initializeCategories(db);});
   return db;
 }
 export const database=()=>connection??=(initialize().catch(e=>{connection=undefined;throw e;}));
@@ -53,3 +54,8 @@ export async function updateActivity(id:string,d:Draft){
 export async function removeActivity(id:string){const db=await database();await db.runAsync('DELETE FROM activities WHERE id=?',id);}
 export async function addCategory(name:string,color:string){const db=await database();if(!name.trim())throw new Error('Enter a category name.');await db.runAsync('INSERT INTO categories VALUES(?,?,?)',uid(),name.trim(),color);}
 export async function renameCategory(id:string,name:string){const db=await database();if(!name.trim())throw new Error('Enter a category name.');await db.runAsync('UPDATE categories SET name=? WHERE id=?',name.trim(),id);}
+
+export async function removeCategory(id:string,replacementId:string|null){
+ const db=await database();
+ await db.withExclusiveTransactionAsync(async txn=>{await deleteCategoryInTransaction(txn,id,replacementId);});
+}
