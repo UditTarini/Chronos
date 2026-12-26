@@ -167,6 +167,18 @@ def run(model):
         except urllib.error.HTTPError as e:
             # Do not print headers or bodies, which could accidentally contain secrets.
             err=f"HTTP {e.code}"
+            # Only show a sanitized provider error, never the API key, headers, or input.
+            body=e.read(2048).decode("utf-8",errors="replace")
+            body=body.replace(key,"[redacted]")
+            body=re.sub(r"gsk_[A-Za-z0-9_-]+","[redacted]",body)
+            try:
+                obj=json.loads(body); detail=obj.get("error",obj)
+                if isinstance(detail,dict):
+                    print("HTTP_DIAGNOSTIC "+json.dumps({k:str(detail.get(k,""))[:250] for k in ("code","type","message")}),flush=True)
+                else:
+                    print("HTTP_DIAGNOSTIC "+str(detail)[:250],flush=True)
+            except (ValueError,AttributeError):
+                print("HTTP_DIAGNOSTIC non-JSON response: "+re.sub(r"<[^>]*>"," ",body)[:250],flush=True)
             if e.code in (401,403,404,429):
                 print(f"STOP {model} case {i}: {err}; no retry to avoid exhausting free quota",flush=True)
                 sys.exit(1)
