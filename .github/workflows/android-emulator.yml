@@ -1,0 +1,56 @@
+name: Android emulator smoke test
+on:
+  push:
+    branches: ['test/android-emulator']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install dependencies and run source checks
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+      - name: Generate native project
+        run: npx expo prebuild --platform android --no-install
+      - name: Build standalone x86_64 test APK
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 -Pandroid.enableMinifyInReleaseBuilds=false --no-daemon --max-workers=2
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Launch emulator and exercise Chronos
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: adb install android/app/build/outputs/apk/release/app-release.apk && python3 scripts/android-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chronos-android-smoke
+          path: |
+            android-smoke-artifacts/
+            android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: ignore
+          retention-days: 7

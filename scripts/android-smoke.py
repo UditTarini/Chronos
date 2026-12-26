@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Smoke test a clean Chronos install using an actual running Android emulator."""
+import os, re, subprocess, time, xml.etree.ElementTree as ET
+from pathlib import Path
+PKG='com.chronos.timetracker'
+ART=Path('android-smoke-artifacts')
+ART.mkdir(exist_ok=True)
+def adb(*args, check=True):
+    return subprocess.run(['adb', *args], check=check, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode('utf-8','replace')
+def snapshot():
+    adb('shell','uiautomator','dump','/sdcard/chronos-ui.xml')
+    raw=adb('shell','cat','/sdcard/chronos-ui.xml')
+    (ART/'latest.xml').write_text(raw)
+    return list(ET.fromstring(raw).iter('node'))
+def wait_node(label=None, klass=None, timeout=60):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        try:
+            for n in snapshot():
+                texts=[n.get('text',''),n.get('content-desc','')]
+                if (label is None or any(t == label or label in t for t in texts)) and (klass is None or n.get('class')==klass):
+                    return n
+        except (subprocess.CalledProcessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise AssertionError(f'UI element not found: {label or klass}')
+def tap(label=None, klass=None):
+    n=wait_node(label,klass)
+    x1,y1,x2,y2=map(int,re.findall(r'\d+',n.get('bounds','')))
+    adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+    time.sleep(.5)
+def shot(name):
+    with open(ART/(name+'.png'),'wb') as f:
+        subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=True)
+def check(label):
+    wait_node(label)
+    print('PASS:',label,flush=True)
+def start():
+    adb('shell','am','start','-W','-n',PKG+'/.MainActivity')
+def link(path):
+    adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d',f"'chronos://{path}'",'-p',PKG)
+def main():
+    adb('logcat','-c')
+    adb('shell','wm','size','1080x2340')
+    adb('shell','wm','density','440')
+    start()
+    check('Total time logged')
+    check('No activities logged')
+    shot('01-empty-dashboard')
+    link('log?mode=text&widget=1')
+    check('Describe your activities')
+    tap(klass='android.widget.EditText')
+    adb('shell','input','text','1%shour%scoding%sand%s30%sminutes%scooking')
+    adb('shell','input','keyevent','4')
+    tap('Add activities')
+    check('Coding')
+    check('Cooking')
+    check('1h 30m')
+    shot('02-logged-dashboard')
+    tap('Timeline')
+    check('Without start time')
+    check('24-hour timeline')
+    shot('03-timeline')
+    tap('Activities')
+    tap('Coding')
+    check('Edit activity')
+    shot('04-edit')
+    # Set a 09:15 start time using the optional start-time input.
+    fields=[n for n in snapshot() if n.get('class')=='android.widget.EditText']
+    if len(fields)<3: raise AssertionError('Missing start-time editor')
+    x1,y1,x2,y2=map(int,re.findall(r'\d+',fields[-1].get('bounds','')))
+    adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+    adb('shell','input','text','09:15')
+    adb('shell','input','keyevent','4')
+    tap('Save changes')
+    check('Coding')
+    # Verify SQLite data after stopping the process and relaunching.
+    adb('shell','am','force-stop',PKG)
+    start()
+    check('Coding')
+    check('Cooking')
+    check('1h 30m')
+    shot('05-persisted-dashboard')
+    tap('Coding')
+    check('09:15')
+    shot('05b-persisted-start-time')
+    adb('shell','input','keyevent','4')
+    link('reports')
+    check('Time reports')
+    shot('06-weekly-report')
+    tap('Month')
+    check('Weekly activity')
+    shot('07-monthly-report')
+    link('calendar')
+    check('Your history')
+    shot('08-calendar')
+    # Ensure Android registered the native launcher widget provider.
+    widgets=adb('shell','dumpsys','appwidget')
+    assert 'ChronosWidgetProvider' in widgets,'Chronos widget provider is not listed'
+    print('PASS: Android launcher widget provider registered',flush=True)
+    print('PASS: Manual logging, SQLite restart persistence, 24-hour timeline, reports, calendar, widget manual deep link',flush=True)
+if __name__=='__main__':
+    try:
+        main()
+    except Exception:
+        try: shot('failure')
+        except Exception: pass
+        raise
+    finally:
+        (ART/'logcat.txt').write_text(adb('logcat','-d','-t','2500',check=False))
