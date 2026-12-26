@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { classify,normalize } from '../src/core/classifier.ts';
+import { parseActivities } from '../src/core/parser.ts';
+import { dateKey,retentionCutoff,periodDates,validateDraft,hourlyTimeline,parseClock,totals,DEFAULT_CATEGORIES } from '../src/core/domain.ts';
+const day='2026-12-26';
+test('extracts multiple durations in order',()=>{const a=parseActivities('I spent one hour coding and 30 minutes cooking and 20 minutes scrolling Instagram',day);assert.deepEqual(a.map(x=>x.minutes),[60,30,20]);assert.deepEqual(a.map(x=>x.title),['Coding','Cooking','Scrolling Instagram']);});
+test('mixed hours and minutes, reverse ordering',()=>{assert.equal(parseActivities('1 hour 30 minutes coding',day)[0].minutes,90);assert.equal(parseActivities('cooking for 30 minutes',day)[0].minutes,30);});
+test('classifier uses learned preference and unknown fallback',()=>{assert.equal(classify('qzxv').categoryId,null);assert.equal(classify('coding').categoryId,'productive');assert.equal(classify('cooking').categoryId,'personal');assert.equal(classify('scrolling Instagram').categoryId,'timepass');assert.equal(classify('custom activity',{[normalize('custom activity')]:'personal'}).categoryId,'personal');});
+test('retention covers 90 inclusive calendar days',()=>{assert.equal(retentionCutoff(day),'2026-09-28');assert.equal(periodDates(day,'Day',day).length,1);assert.equal(periodDates(day,'Week',day).length,6);});
+test('timeline splits exact minutes across an hour and leaves unassigned time',()=>{const items=[{id:'1',title:'Coding',minutes:45,categoryId:'productive',date:day,startMinute:9*60+45,createdAt:1}];const h=hourlyTimeline(items);assert.equal(h[9].segments[0].end,600);assert.equal(h[9].unassigned,45);assert.equal(h[10].unassigned,30);assert.equal(h.length,24);const t=totals(items,DEFAULT_CATEGORIES);assert.equal(t.categories[0].percentage,100);});
+test('validates dates duration overlap midnight and unassigned',()=>{const d={title:'Coding',minutes:60,categoryId:'productive',date:day,startMinute:540};const a={...d,id:'x',createdAt:1};assert.throws(()=>validateDraft({...d,startMinute:550},[a],undefined,day),/overlap/);assert.throws(()=>validateDraft({...d,startMinute:1410},[],undefined,day),/fit/);assert.throws(()=>validateDraft({...d,date:'2026-09-27'},[],undefined,day),/90/);assert.doesNotThrow(()=>validateDraft({...d,startMinute:null},[],undefined,day));assert.equal(parseClock('09:45'),585);assert.throws(()=>parseClock('24:00'));});
