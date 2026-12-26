@@ -1,0 +1,24 @@
+name: Groq AI benchmark
+on:
+  push:
+    branches: [benchmark/groq-cloud]
+    paths: ['.github/workflows/groq-benchmark.yml', 'benchmarks/groq/benchmark.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [openai/gpt-oss-20b, openai/gpt-oss-120b, qwen/qwen3.8-27b]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run synthetic diary benchmark (42 requests)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          MODEL: ${{ matrix.model }}
+        run: python3 -u benchmarks/groq/benchmark.py "$MODEL"
