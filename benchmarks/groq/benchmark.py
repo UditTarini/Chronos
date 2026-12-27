@@ -158,8 +158,10 @@ def run(model):
     if not key: sys.exit("GROQ_API_KEY repository secret not available; no request made.")
     if model not in MODELS: sys.exit("Unknown model")
     client=Groq(api_key=key, timeout=60, max_retries=0)
-    results=[]; cooldown=6.6; last=0.0
+    results=[]; cooldown=float(os.environ.get("COOLDOWN_SECONDS","15")); last=0.0
+    start_case=int(os.environ.get("START_CASE","1"))
     for i,(sentence,gold,clarify) in enumerate(cases+fresh,1):
+        if i<start_case: continue
         time.sleep(max(0,cooldown-(time.monotonic()-last)))
         last=time.monotonic(); t=last; err=None; out={}; usage={}; resolved=model
         try:
@@ -179,7 +181,14 @@ def run(model):
                     print("HTTP_DIAGNOSTIC "+str(detail)[:250],flush=True)
             except (ValueError,AttributeError):
                 print("HTTP_DIAGNOSTIC non-JSON response: "+re.sub(r"<[^>]*>"," ",body)[:250],flush=True)
-            if e.status_code in (401,403,404,429):
+            if e.status_code == 429:
+                print(f"RATE_LIMIT case {i}: waiting 65 seconds before a single retry",flush=True)
+                time.sleep(65); last=time.monotonic(); t=last
+                try:
+                    out,usage,resolved=request_model(client,model,sentence); err=None
+                except APIStatusError as retry_error: err=f"HTTP {retry_error.status_code} after quota reset"
+                except Exception as retry_error: err=type(retry_error).__name__
+            if e.status_code in (401,403,404):
                 print(f"STOP {model} case {i}: {err}; no retry to avoid exhausting free quota",flush=True)
                 sys.exit(1)
         except Exception as e: err=type(e).__name__
@@ -191,7 +200,7 @@ def run(model):
         record={"id":i,"input":sentence,"expected":gold,"expected_clarify":clarify,"direct":out,"validated":p,"reasons":reasons,"score":score(out,gold,clarify),"validated_score":score(p,gold,clarify),"seconds":elapsed,"error":err,"usage":usage,"resolved_model":resolved}
         results.append(record)
         print("BENCHMARK_ROW "+json.dumps(record,ensure_ascii=True,separators=(",",":")),flush=True)
-    summary={"model":model,"direct_same_30":summarize(results[:30],"score"),"validated_same_30":summarize(results[:30],"validated_score"),"direct_all_42":summarize(results,"score"),"validated_all_42":summarize(results,"validated_score")}
+    summary={"model":model,"first_case":start_case,"direct_completed_cases":summarize(results,"score"),"validated_completed_cases":summarize(results,"validated_score")}
     print("BENCHMARK_SUMMARY "+json.dumps(summary,separators=(",",":")),flush=True)
     with open("groq-result.json","w",encoding="utf-8") as f: json.dump({"summary":summary,"results":results},f,indent=2)
 
