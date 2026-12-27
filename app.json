@@ -2,7 +2,7 @@
   "expo": {
     "name": "Chronos",
     "slug": "chronos",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -11,13 +11,13 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#111113",
+        "backgroundColor": "#0c0c0f",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.chronos.timetracker",
       "allowBackup": false,
-      "versionCode": 6
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -28,7 +28,16 @@
       "expo-background-task",
       "expo-speech-recognition",
       "./plugins/withChronosWidget",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0c0c0f",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ]
     ],
     "scheme": "chronos"
   }

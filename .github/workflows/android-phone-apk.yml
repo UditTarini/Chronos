@@ -32,16 +32,16 @@ jobs:
       - name: Verify signature and ARM64 compatibility
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/Chronos-1.0.5-arm64.apk
-          unzip -Z1 dist/Chronos-1.0.5-arm64.apk > apk-contents.txt
+          cp android/app/build/outputs/apk/release/app-release.apk dist/Chronos-1.0.6-arm64.apk
+          unzip -Z1 dist/Chronos-1.0.6-arm64.apk > apk-contents.txt
           grep '^lib/arm64-v8a/.*\.so$' apk-contents.txt
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose --print-certs dist/Chronos-1.0.5-arm64.apk | tee signing-cert.txt
+          "$APKSIGNER" verify --verbose --print-certs dist/Chronos-1.0.6-arm64.apk | tee signing-cert.txt
           grep -F "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c" signing-cert.txt
-          sha256sum dist/Chronos-1.0.5-arm64.apk
+          sha256sum dist/Chronos-1.0.6-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Chronos-1.0.5-arm64
-          path: dist/Chronos-1.0.5-arm64.apk
+          name: Chronos-1.0.6-arm64
+          path: dist/Chronos-1.0.6-arm64.apk
           if-no-files-found: error
           retention-days: 30
