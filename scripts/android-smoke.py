@@ -118,7 +118,14 @@ def main():
     shot('09-category-deletion')
     print('PASS: Category deletion and activity preservation after restart',flush=True)
 
-    print('PASS: Manual logging, SQLite restart persistence, 24-hour timeline, reports, calendar, widget manual deep link',flush=True)
+    link('log?mode=manual&widget=1')
+    check('Start time')
+    check('End time')
+    check('Duration')
+    check('Activity')
+    check('Auto categorize')
+    shot('10-manual-time-wheels')
+    print('PASS: Manual time-wheel screen, SQLite restart persistence, 24-hour timeline, reports, calendar, widget text deep link',flush=True)
 if __name__=='__main__':
     try:
         main()

@@ -1,25 +1,92 @@
 import { useEffect,useRef,useState } from 'react';
-import { View,TextInput,ScrollView,Pressable,Platform } from 'react-native';
+import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet } from 'react-native';
 import { router,useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExpoSpeechRecognitionModule,useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { useStore } from '../core/store';
-import { parseActivities } from '../core/parser';
 import { saveDrafts } from '../core/db';
 import { selectEnglishLocale,isLanguageError } from '../core/speech';
-import { fmtDuration,dateKey,type Draft } from '../core/domain';
-import { Action,C,ErrorText,Icon,Panel,Txt,styles } from '../components/ui';
-type Mode='choose'|'voice'|'text';
-export default function Log(){const params=useLocalSearchParams<{mode?:string;widget?:string}>();const {date,setDate,categories,preferences,refresh,loading}=useStore();const day=params.widget==='1'?dateKey():date;const insets=useSafeAreaInsets();const [mode,setMode]=useState<Mode>(params.mode==='voice'?'voice':params.mode==='text'?'text':'choose'),[text,setText]=useState(''),[error,setError]=useState(''),[recording,setRecording]=useState(false),[pending,setPending]=useState<Draft[]>([]),[learnedIds,setLearnedIds]=useState<number[]>([]),[busy,setBusy]=useState(false),[starting,setStarting]=useState(false),[downloading,setDownloading]=useState(false),[missingLocale,setMissingLocale]=useState<string|null>(null),[downloadStatus,setDownloadStatus]=useState('');
+import { fmtDuration,dateKey,fromKey,type Draft } from '../core/domain';
+import { classify,normalize } from '../core/classifier';
+import { cloudEnabled,extractActivities } from '../core/extraction';
+import { elapsedMinutes,manualDrafts,minuteOf,wheelTime } from '../core/manual';
+import { TimeWheel } from '../components/TimeWheel';
+import { VoiceRecorder } from '../components/VoiceRecorder';
+import { Action,C,ErrorText,Icon,Panel,Txt,styles,type IconName } from '../components/ui';
+
+type Mode='voice'|'text'|'manual';
+const modes:{id:Mode;label:string;icon:IconName}[]=[{id:'voice',label:'Voice',icon:'mic-outline'},{id:'text',label:'Text',icon:'chatbox-outline'},{id:'manual',label:'Manual',icon:'time-outline'}];
+export default function Log(){
+ const params=useLocalSearchParams<{mode?:string;widget?:string}>();
+ const {date,setDate,categories,preferences,refresh,loading}=useStore();
+ const day=params.widget==='1'?dateKey():date;
+ const insets=useSafeAreaInsets();
+ const [mode,setMode]=useState<Mode>(params.mode==='text'?'text':params.mode==='manual'?'manual':'voice');
+ const [text,setText]=useState(''),[error,setError]=useState(''),[recording,setRecording]=useState(false),[stopping,setStopping]=useState(false);
+ const [pending,setPending]=useState<Draft[]>([]),[learnedIds,setLearnedIds]=useState<number[]>([]),[busy,setBusy]=useState(false);
+ const [starting,setStarting]=useState(false),[downloading,setDownloading]=useState(false),[missingLocale,setMissingLocale]=useState<string|null>(null),[downloadStatus,setDownloadStatus]=useState('');
+ const [seconds,setSeconds]=useState(0),[volume,setVolume]=useState(0);
+ const [startTime,setStartTime]=useState(()=>{const now=new Date();return wheelTime(day===dateKey()?Math.max(0,now.getHours()*60+now.getMinutes()-60):540);});
+ const [endTime,setEndTime]=useState(()=>{const now=new Date();return wheelTime(day===dateKey()?Math.max(1,now.getHours()*60+now.getMinutes()):630);});
+ const [activity,setActivity]=useState(''),[categoryId,setCategoryId]=useState<string|null>(null),[categoryOpen,setCategoryOpen]=useState(false);
  const submitting=useRef(false),autoStarted=useRef(false),voiceActive=useRef(false),voiceLocale=useRef('en-US'),requestId=useRef(0);
- const close=()=>{requestId.current++;voiceActive.current=false;try{ExpoSpeechRecognitionModule.abort();}catch{}if(router.canGoBack())router.back();else router.replace('/');};
- async function commit(items:Draft[],learned:Draft[]=[]){if(submitting.current)return;submitting.current=true;setBusy(true);try{await saveDrafts(items,learned);await refresh();setDate(day);router.dismissTo('/');}catch(e){setError(e instanceof Error?e.message:String(e));}finally{submitting.current=false;setBusy(false);}}
- async function submit(value:string){try{const items=parseActivities(value,day,preferences);const missing=items.map((x,i)=>x.categoryId&&categories.some(c=>c.id===x.categoryId)?-1:i).filter(i=>i>=0);for(const i of missing)items[i].categoryId=null;if(missing.length){setPending(items);setLearnedIds(missing);}else await commit(items);}catch(e){setError(e instanceof Error?e.message:String(e));}}
+ const stopRequested=useRef(false),finalText=useRef(''),interimText=useRef(''),transcript=useRef(''),startedAt=useRef(0),stopTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const canDownload=Platform.OS==='android'&&Number(Platform.Version)>=33;
+ const minutes=elapsedMinutes(minuteOf(startTime),minuteOf(endTime));
+ const selectedCategory=categories.find(c=>c.id===categoryId);
+ const clearStopTimer=()=>{if(stopTimer.current)clearTimeout(stopTimer.current);stopTimer.current=null;};
+ const cancelVoice=()=>{
+  requestId.current++;voiceActive.current=false;stopRequested.current=false;clearStopTimer();
+  try{ExpoSpeechRecognitionModule.abort();}catch{}
+  setRecording(false);setStarting(false);setStopping(false);setDownloading(false);setVolume(0);
+ };
+ const close=()=>{cancelVoice();if(router.canGoBack())router.back();else router.replace('/');};
+ async function commit(items:Draft[],learned:Draft[]=[]){
+  if(submitting.current)return;submitting.current=true;setBusy(true);setError('');
+  try{await saveDrafts(items,learned);await refresh();setDate(day);router.dismissTo('/');}
+  catch(e){setError(e instanceof Error?e.message:String(e));}
+  finally{submitting.current=false;setBusy(false);}
+ }
+ async function accept(items:Draft[],learned:Draft[]=[]){
+  const missing=items.map((x,i)=>x.categoryId&&categories.some(c=>c.id===x.categoryId)?-1:i).filter(i=>i>=0);
+  for(const i of missing)items[i].categoryId=null;
+  if(missing.length){setPending(items);setLearnedIds(missing);}
+  else await commit(items,learned);
+ }
+ async function submit(value:string){
+  if(!value.trim()||submitting.current||busy)return;
+  setError('');setBusy(true);submitting.current=true;
+  const request=requestId.current;
+  try{
+   const items=await extractActivities(value,day,categories,preferences);
+   if(request!==requestId.current)return;
+   submitting.current=false;await accept(items);
+  }catch(e){if(request===requestId.current)setError(e instanceof Error?e.message:String(e));}
+  finally{submitting.current=false;if(request===requestId.current)setBusy(false);}
+ }
+ async function submitManual(){
+  if(busy||submitting.current)return;
+  try{
+   // A learned category is used if available; otherwise the familiar offline
+   // categorizer is used in builds without an extraction endpoint.
+   let chosen=selectedCategory?.id??categories.find(c=>c.id===preferences[normalize(activity)])?.id??null;
+   const items=manualDrafts(activity,day,minuteOf(startTime),minuteOf(endTime),chosen);
+   if(!chosen){
+    if(cloudEnabled){
+     setBusy(true);submitting.current=true;
+     try{const result=await extractActivities(activity+' for '+minutes+' minutes',day,categories,preferences);if(result.length===1)chosen=result[0].categoryId;}
+     catch{/* Exact times are already known; let the user choose a category. */}
+     finally{setBusy(false);submitting.current=false;}
+    }else chosen=classify(activity,preferences).categoryId;
+   }
+   for(const item of items)item.categoryId=chosen;
+   await accept(items,selectedCategory?items:[]);
+  }catch(e){setError(e instanceof Error?e.message:String(e));}
+ }
  async function start(){
-  if(starting||downloading||voiceActive.current)return;
+  if(starting||downloading||voiceActive.current||busy)return;
   const request=++requestId.current;
-  setError('');setDownloadStatus('');setMissingLocale(null);setMode('voice');setStarting(true);
+  setError('');setDownloadStatus('');setMissingLocale(null);setStarting(true);
   try{
    if(!ExpoSpeechRecognitionModule.isRecognitionAvailable()||!ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()){
     setError('Offline speech recognition is unavailable. Enable or update your Android speech recognition service, or enter text manually.');return;
@@ -28,24 +95,23 @@ export default function Log(){const params=useLocalSearchParams<{mode?:string;wi
     try{
      const {installedLocales,locales}=await Promise.race([ExpoSpeechRecognitionModule.getSupportedLocales({}),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Locale check timed out')),5000))]);
      if(request!==requestId.current)return;
-     const choice=selectEnglishLocale(installedLocales,locales);
-     voiceLocale.current=choice.locale;
-     if(choice.needsDownload){setMissingLocale(choice.locale);setError('Download the English speech model before recording. The recording will stay on your device.');return;}
-    }catch{/* Some Android providers cannot report installed models. Try recognition and handle its error. */}
+     const choice=selectEnglishLocale(installedLocales,locales);voiceLocale.current=choice.locale;
+     if(choice.needsDownload){setMissingLocale(choice.locale);setError('Download the English speech model before recording. Audio stays on your device.');return;}
+    }catch{/* Some providers cannot report installed models. Recognition reports its own error. */}
    }
    if(request!==requestId.current)return;
-   const p=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+   const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
    if(request!==requestId.current)return;
-   if(!p.granted){setError('Microphone permission was denied. You can still enter text.');return;}
-   voiceActive.current=true;
-   ExpoSpeechRecognitionModule.start({lang:voiceLocale.current,interimResults:true,continuous:false,requiresOnDeviceRecognition:true});
+   if(!permission.granted){setError('Microphone permission was denied. You can still enter text.');return;}
+   finalText.current='';interimText.current='';transcript.current='';setText('');setSeconds(0);
+   stopRequested.current=false;voiceActive.current=true;startedAt.current=Date.now();
+   ExpoSpeechRecognitionModule.start({lang:voiceLocale.current,interimResults:true,continuous:Platform.OS!=='android'||Number(Platform.Version)>=33,requiresOnDeviceRecognition:true,volumeChangeEventOptions:{enabled:true,intervalMillis:120}});
   }catch(e){voiceActive.current=false;setError('Could not start offline speech recognition. '+String(e));}
   finally{if(request===requestId.current)setStarting(false);}
  }
  async function downloadModel(){
   if(!missingLocale||downloading||!canDownload)return;
-  const request=++requestId.current;
-  setDownloading(true);setError('');setDownloadStatus('');
+  const request=++requestId.current;setDownloading(true);setError('');setDownloadStatus('');
   try{
    const result=await ExpoSpeechRecognitionModule.androidTriggerOfflineModelDownload({locale:missingLocale});
    if(request!==requestId.current)return;
@@ -54,18 +120,82 @@ export default function Log(){const params=useLocalSearchParams<{mode?:string;wi
   }catch(e){if(request===requestId.current)setError('English model could not be downloaded. Update your Android speech service or use manual entry. '+String(e));}
   finally{if(request===requestId.current)setDownloading(false);}
  }
- useSpeechRecognitionEvent('start',()=>setRecording(true));
- useSpeechRecognitionEvent('end',()=>{voiceActive.current=false;setRecording(false);});
+ function finishVoice(){
+  if(!voiceActive.current)return;
+  clearStopTimer();voiceActive.current=false;setRecording(false);setStopping(false);setVolume(0);
+  const shouldSubmit=stopRequested.current;stopRequested.current=false;
+  if(shouldSubmit){if(transcript.current.trim())void submit(transcript.current);else setError('No speech detected. Try again or enter text.');}
+ }
+ function stop(){
+  if(!voiceActive.current||stopRequested.current)return;
+  stopRequested.current=true;setStopping(true);
+  try{ExpoSpeechRecognitionModule.stop();stopTimer.current=setTimeout(()=>{try{ExpoSpeechRecognitionModule.abort();}catch{}finishVoice();},2500);}
+  catch{finishVoice();}
+ }
+ useSpeechRecognitionEvent('start',()=>{if(voiceActive.current){setRecording(true);startedAt.current=Date.now();}});
+ useSpeechRecognitionEvent('volumechange',e=>{if(voiceActive.current)setVolume(Math.max(0,Math.min(1,e.value/10)));});
+ useSpeechRecognitionEvent('end',finishVoice);
  useSpeechRecognitionEvent('error',e=>{
-  if(voiceActive.current){
-   if(isLanguageError(e.error,e.message)){if(canDownload)setMissingLocale(voiceLocale.current);setError(canDownload?'The English offline speech model is missing or unavailable. Download it and try again.':'Install an English offline speech model in Android settings, or enter text manually.');}
-   else setError(e.message||'Speech recognition failed. Try manual entry.');
-   voiceActive.current=false;
-  }
-  setRecording(false);
+  if(!voiceActive.current)return;
+  if(stopRequested.current&&transcript.current.trim()){finishVoice();return;}
+  clearStopTimer();voiceActive.current=false;stopRequested.current=false;setRecording(false);setStopping(false);setVolume(0);
+  if(isLanguageError(e.error,e.message)){if(canDownload)setMissingLocale(voiceLocale.current);setError(canDownload?'The English offline speech model is missing or unavailable. Download it and try again.':'Install an English offline speech model in Android settings, or enter text manually.');}
+  else setError(e.message||'Speech recognition ended. Try again or enter text.');
  });
- useSpeechRecognitionEvent('result',e=>{if(!voiceActive.current)return;const transcript=e.results[0]?.transcript;if(!transcript)return;setText(transcript);if(e.isFinal&&voiceActive.current){voiceActive.current=false;void submit(transcript);}});
- useEffect(()=>{if(!loading&&params.mode==='voice'&&!autoStarted.current){autoStarted.current=true;void start();}},[loading,params.mode]);
- useEffect(()=>()=>{requestId.current++;voiceActive.current=false;try{ExpoSpeechRecognitionModule.abort();}catch{}},[]);
- return <ScrollView contentContainerStyle={[styles.page,{paddingTop:Math.max(insets.top,16),paddingBottom:Math.max(insets.bottom,20)}]} keyboardShouldPersistTaps="handled"><View style={styles.row}><Txt style={{fontSize:25,fontWeight:'700'}}>Log time</Txt><Pressable accessibilityLabel="Close" onPress={close} style={{padding:11}}><Icon name="close" color={C.ink}/></Pressable></View><Txt muted>{day}</Txt><ErrorText error={error}/>{pending.length>0?<Panel><Txt style={styles.heading}>Choose categories</Txt><Txt muted>Chronos will remember your selections for matching activities.</Txt>{pending.map((a,i)=><View key={i} style={{gap:8}}><Txt style={{fontWeight:'600'}}>{a.title} · {fmtDuration(a.minutes)}</Txt>{learnedIds.includes(i)?<View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{categories.map(c=><Pressable key={c.id} onPress={()=>setPending(p=>p.map((x,j)=>j===i?{...x,categoryId:c.id}:x))} style={{padding:10,borderRadius:10,backgroundColor:a.categoryId===c.id?c.color+'40':C.bg,borderWidth:1,borderColor:a.categoryId===c.id?c.color:C.line}}><Txt style={{color:c.color,fontSize:13}}>{c.name}</Txt></Pressable>)}</View>:<Txt muted>{categories.find(c=>c.id===a.categoryId)?.name}</Txt>}</View>)}<Action label="Save activities" disabled={busy||pending.some(x=>!x.categoryId)} onPress={()=>void commit(pending,pending.filter((_,i)=>learnedIds.includes(i)))}/><Action secondary label="Back to entry" onPress={()=>setPending([])}/></Panel>:mode==='choose'?<View style={{flexDirection:'row',gap:10}}><View style={{flex:1}}><Action icon="mic-outline" label="Record voice" disabled={loading} onPress={()=>void start()}/></View><View style={{flex:1}}><Action secondary icon="keypad-outline" label="Enter manually" onPress={()=>setMode('text')}/></View></View>:<Panel>{mode==='voice'&&<><Txt style={styles.heading}>{recording?'Listening…':'Record voice'}</Txt><Txt muted style={{fontSize:12}}>English, on-device recognition. Final transcripts are logged automatically when understood.</Txt><Action icon={recording?'stop-circle-outline':'mic-outline'} label={recording?'Stop recording':starting?'Checking English model…':'Start recording'} disabled={busy||loading||starting||downloading} onPress={()=>recording?ExpoSpeechRecognitionModule.stop():void start()}/>{missingLocale&&canDownload&&<Action secondary icon="download-outline" label={downloading?'Downloading English…':'Download English model'} disabled={downloading||starting||recording} onPress={()=>void downloadModel()}/>}{downloadStatus&&<Txt muted>{downloadStatus}</Txt>}</>}<Txt muted>{mode==='voice'?'Activity transcript':'Describe your activities'}</Txt><TextInput value={text} onChangeText={setText} placeholder="1 hour coding and 30 minutes cooking" placeholderTextColor={C.muted} multiline style={[styles.field,{minHeight:110,textAlignVertical:'top'}]}/><Action label="Add activities" disabled={busy||loading||starting||downloading||!text.trim()||recording} onPress={()=>void submit(text)}/><Action secondary icon={mode==='voice'?'keypad-outline':'mic-outline'} label={mode==='voice'?'Enter manually':'Record voice instead'} onPress={()=>{if(mode==='voice'){requestId.current++;voiceActive.current=false;ExpoSpeechRecognitionModule.abort();setRecording(false);setStarting(false);setDownloading(false);setMode('text');setError('');setDownloadStatus('');}else void start();}}/></Panel>}</ScrollView>;
+ useSpeechRecognitionEvent('result',e=>{
+  if(!voiceActive.current)return;const piece=e.results[0]?.transcript?.trim();if(!piece)return;
+  // Segmented recognizers emit successive final chunks. Keep interim text
+  // separately so successive partial hypotheses do not duplicate words.
+  const prefix=finalText.current;
+  const combined=!prefix||piece.toLowerCase().startsWith(prefix.toLowerCase())?piece:prefix+' '+piece;
+  if(e.isFinal){finalText.current=combined;interimText.current='';}
+  else interimText.current=combined;
+  transcript.current=interimText.current||finalText.current;setText(transcript.current);
+ });
+ useEffect(()=>{if(!recording)return;const timer=setInterval(()=>setSeconds(Math.floor((Date.now()-startedAt.current)/1000)),250);return()=>clearInterval(timer);},[recording]);
+ useEffect(()=>{if(mode!=='voice'){autoStarted.current=false;return;}if(!loading&&!autoStarted.current){autoStarted.current=true;void start();}},[loading,mode]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>()=>{requestId.current++;voiceActive.current=false;clearStopTimer();try{ExpoSpeechRecognitionModule.abort();}catch{}},[]);
+ function changeMode(next:Mode){
+  if(next===mode||busy)return;
+  cancelVoice();setPending([]);setError('');setDownloadStatus('');setMode(next);
+ }
+ return <ScrollView style={{flex:1,backgroundColor:C.bg}} contentContainerStyle={[styles.page,{paddingTop:Math.max(insets.top,16),paddingBottom:Math.max(insets.bottom,20)}]} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+  <View style={styles.row}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><Icon name="time-outline" color={C.red} size={23}/><Txt style={{fontSize:20,fontWeight:'700',letterSpacing:-.7}}>chronos</Txt></View>
+   <Pressable accessibilityLabel="Close" onPress={close} disabled={busy} style={{padding:11}}><Icon name="close" color={C.ink}/></Pressable></View>
+  <View style={styles.row}><Txt style={styles.title}>Log time</Txt><Txt muted style={{fontSize:12}}>{day===dateKey()?'Today, ':''}{fromKey(day).toLocaleDateString('en',{day:'numeric',month:'short'})}</Txt></View>
+  <View style={s.tabs}>{modes.map(m=><Pressable key={m.id} accessibilityRole="tab" accessibilityState={{selected:mode===m.id}} disabled={busy} onPress={()=>changeMode(m.id)} style={[s.tab,mode===m.id&&s.tabActive]}><Icon name={m.icon} size={16} color={mode===m.id?'#ff8795':C.muted}/><Txt style={{fontSize:13,fontWeight:'600',color:mode===m.id?'#ff8795':C.muted}}>{m.label}</Txt></Pressable>)}</View>
+  <ErrorText error={error}/>
+  {pending.length>0?<Panel><Txt style={styles.heading}>Choose categories</Txt><Txt muted>Chronos will remember your selection for matching activities.</Txt>
+   {pending.map((a,i)=><View key={i} style={{gap:8}}><Txt style={{fontWeight:'600'}}>{a.title} · {fmtDuration(a.minutes)}</Txt>{learnedIds.includes(i)?<View style={s.chips}>{categories.map(c=><Pressable key={c.id} onPress={()=>setPending(p=>p.map((x,j)=>j===i?{...x,categoryId:c.id}:x))} style={[s.chip,{backgroundColor:a.categoryId===c.id?c.color+'40':C.bg,borderColor:a.categoryId===c.id?c.color:C.line}]}><Txt style={{color:c.color,fontSize:13}}>{c.name}</Txt></Pressable>)}</View>:<Txt muted>{categories.find(c=>c.id===a.categoryId)?.name}</Txt>}</View>)}
+   <Action label="Save activities" disabled={busy||pending.some(x=>!x.categoryId)} onPress={()=>void commit(pending,pending.filter((_,i)=>learnedIds.includes(i)))}/><Action secondary label="Back to entry" onPress={()=>setPending([])}/>
+  </Panel>:mode==='voice'?<>
+   <VoiceRecorder recording={recording} starting={starting} stopping={stopping} seconds={seconds} volume={volume}/>
+   <Action icon={recording?'stop-circle-outline':'mic-outline'} label={stopping?'Finishing…':recording?'Stop recording':starting?'Checking English model…':'Start recording'} disabled={busy||loading||starting||downloading||stopping} onPress={()=>recording?stop():void start()}/>
+   {missingLocale&&canDownload&&<Action secondary icon="download-outline" label={downloading?'Downloading English…':'Download English model'} disabled={downloading||starting||recording} onPress={()=>void downloadModel()}/>}
+   {downloadStatus&&<Txt muted>{downloadStatus}</Txt>}
+   {!!text&&<><Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" value={text} editable={!recording&&!busy} onChangeText={setText} multiline style={[s.field,{minHeight:82,textAlignVertical:'top'}]}/>{!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}</>}
+   <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('text')}><Txt muted>Enter manually instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
+  </>:mode==='text'?<>
+   <Txt style={styles.label}>Describe your activities</Txt>
+   <TextInput accessibilityLabel="Describe your activities" value={text} onChangeText={setText} placeholder="E.g. I slept from 1 am to 5 am, then exercised for an hour." placeholderTextColor={C.muted} multiline style={[s.field,{minHeight:170,textAlignVertical:'top'}]}/>
+   <View style={{flexDirection:'row',gap:8,alignItems:'flex-start'}}><Icon name="sparkles-outline" color={C.red} size={18}/><Txt muted style={{flex:1,fontSize:13}}>{cloudEnabled?'AI extracts activities, times and categories from your description.':'Describe activities with durations or time ranges. Unclear categories will be confirmed with you.'}</Txt></View>
+   <Action label={busy?'Processing…':'Add activities'} icon="arrow-forward" disabled={busy||loading||!text.trim()} onPress={()=>void submit(text)}/>
+   <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('manual')}><Txt muted>Choose exact times instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
+  </>:<>
+   <View style={{flexDirection:'row',gap:8}}><TimeWheel label="Start time" value={startTime} onChange={setStartTime}/><TimeWheel label="End time" value={endTime} onChange={setEndTime}/></View>
+   <View style={s.duration}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><Icon name="timer-outline" color="#ff8290"/><Txt muted>Duration</Txt></View><Txt style={{fontWeight:'700',fontSize:16,color:'#ff8290'}}>{fmtDuration(minutes)}{minuteOf(endTime)<minuteOf(startTime)?' · next day':''}</Txt></View>
+   <Txt style={styles.label}>Activity</Txt><TextInput accessibilityLabel="Activity" value={activity} onChangeText={setActivity} placeholder="What did you do?" placeholderTextColor={C.muted} style={s.field}/>
+   <Txt style={styles.label}>Category</Txt><Pressable accessibilityRole="button" accessibilityLabel="Select category" accessibilityState={{expanded:categoryOpen}} onPress={()=>setCategoryOpen(v=>!v)} style={[s.field,{flexDirection:'row',alignItems:'center',gap:9}]}><View style={{width:9,height:9,borderRadius:5,backgroundColor:selectedCategory?.color??C.muted}}/><Txt style={{flex:1}}>{selectedCategory?.name??'Auto categorize'}</Txt><Icon name={categoryOpen?'chevron-up':'chevron-down'} size={16}/></Pressable>
+   {categoryOpen&&<Panel>{[{id:null,name:'Auto categorize',color:C.muted},...categories].map(c=><Pressable key={c.id??'auto'} style={s.categoryOption} onPress={()=>{setCategoryId(c.id);setCategoryOpen(false);}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:c.color}}/><Txt style={{flex:1}}>{c.name}</Txt>{categoryId===c.id&&<Icon name="checkmark" color={C.red}/>}</Pressable>)}</Panel>}
+   <Action icon="checkmark" label={busy?'Saving…':'Save activity'} disabled={busy||loading||!activity.trim()||minutes===0} onPress={()=>void submitManual()}/>
+  </>}
+ </ScrollView>;
 }
+const s=StyleSheet.create({
+ tabs:{flexDirection:'row',backgroundColor:C.panel,padding:4,gap:4,borderRadius:13,borderWidth:1,borderColor:C.line},
+ tab:{flex:1,minHeight:42,borderRadius:9,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5},
+ tabActive:{backgroundColor:C.soft,borderColor:'#78414b',borderWidth:1},
+ field:{...styles.field,backgroundColor:C.panel,minHeight:52},duration:{backgroundColor:'#231d24',borderRadius:12,padding:12,flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:6},
+ link:{minHeight:44,flexDirection:'row',justifyContent:'center',alignItems:'center',gap:6},
+ chips:{flexDirection:'row',flexWrap:'wrap',gap:7},chip:{padding:10,borderRadius:10,borderWidth:1},categoryOption:{minHeight:40,flexDirection:'row',alignItems:'center',gap:8},
+});
