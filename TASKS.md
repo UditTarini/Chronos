@@ -1,0 +1,35 @@
+# Chronos — active tasks and verification
+
+Baseline: v1.0.11 (`cbbec84`). This is a living handoff, not a promise that all work below is approved.
+
+## In progress / check current CI
+
+- [ ] **Release QA:** inspect the [v1.0.11 ARM64 APK build](https://github.com/UditTarini/Chronos/actions/runs/52162666010) and [emulator smoke test](https://github.com/UditTarini/Chronos/actions/runs/52162665955). Both were running at the handoff; inspect current results rather than assuming completion. The source-check runs succeeded.
+- [ ] **Prior regression:** the v1.0.10 Android smoke run ([logs/run](https://github.com/UditTarini/Chronos/actions/runs/52159095982)) failed finding Live Log's "Recording activity" label after Start tracking. v1.0.11 scrolls to the label in the test; the actual device behavior still requires verification. If it fails again, inspect screenshot, UI hierarchy and logcat before changing app logic. Verify no active session is lost or duplicated.
+- [ ] **Physical-device smoke:** install the latest APK on the owner's Android phone; verify startup size and slow fade, Home date swipes and report-only period tabs, Pomodoro ring direction, custom habit creation and reuse.
+- [ ] **Voice/device checks:** permission prompts, English model download/availability, longer free-form recording, transcript append on clarification, keyboard visibility, manual fallback when on-device recognition is unavailable.
+- [ ] **Live Log lifecycle:** start, background, lock screen, resume, process restart; verify elapsed time, notification permission denied/granted, Stop & Log deep link, save exactly once, conflict handling and midnight splitting. Android may remove notifications after force-stop; timestamps must still survive.
+- [ ] **Data safety:** test an APK upgrade on an existing database, category reassignment, rolling retention and OS-scheduled cleanup. Use synthetic test data, never real user history in CI.
+
+## Completed baseline
+
+- [x] v1.0.11: Home daily-only, weekly date strip swipes, reversed Pomodoro ring, slow splash fade, custom habit activity plus button.
+- [x] v1.0.10: timestamp-backed Live Log, atomic finalization, Android notification module and fixed-size splash.
+- [x] v1.0.9: automated habits, sidebar and persistent Pomodoro.
+- [x] v1.0.11 local verification: 52/52 unit tests, TypeScript, Android JS export; changed-file ESLint also passed using available development tooling. Native emulator execution was unavailable locally (Android SDK/JDK not installed).
+
+## Future discussion — not scheduled
+
+- [ ] Public release: review secured cloud AI architecture, login, consent, storage/retention, optional sync, quotas and cost per user.
+- [ ] Play Store release readiness, production signing, accessibility and device compatibility.
+- [ ] Additional productivity features only after owner approval.
+
+## Collaboration protocol
+
+1. Create or claim a GitHub Issue for the work; record acceptance criteria and proposed files. No open issues existed at the initial handoff.
+2. Update this list to show task ID, assignee/agent, branch and state when starting work. Do not claim success before verification.
+3. Branch from current `main`; keep work small, avoid unrelated refactors, and coordinate before touching shared core files.
+4. Open a pull request, include tests, screenshots/logs as applicable and known limitations. Do not overwrite another agent's branch.
+5. After an approved merge, update [FEATURES.md](FEATURES.md), [CHANGELOG.md](CHANGELOG.md), [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) as applicable. Build the installable APK only when a release is requested.
+
+Suggested task status: **Proposed → Ready → In progress → Review → Verified / Blocked**. In case of disagreement, ask the product owner instead of changing requirements.

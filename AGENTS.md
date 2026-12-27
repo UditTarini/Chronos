@@ -1,3 +1,39 @@
+# Chronos — instructions for human and AI collaborators
+
+These repository-specific instructions apply to every coding agent working on Chronos. Preserve the Expo-specific guidance below.
+
+## Start here
+
+1. Read [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) for the product decisions and architecture.
+2. Read [FEATURES.md](FEATURES.md), [TASKS.md](TASKS.md), and [CHANGELOG.md](CHANGELOG.md). Check the current main branch, applicable GitHub Issue/PR, app version and Actions status. Do not assume any handoff snapshot is current.
+3. Review the applicable code/tests before editing. Product-owner requirements and explicit user instructions take precedence over guesses.
+
+## Collaboration and Git safety
+
+- Fetch the latest main and use a dedicated branch/worktree (example: agent/123-date-strip). Check for existing work on the same issue, especially shared database/AI/UI files. If you lack GitHub permissions, ask the owner rather than attempting to bypass access.
+- Keep changes scoped to the requested task; protect uncommitted changes and other agents' work. Never force-push, reset shared branches, or rewrite published history without explicit authorization.
+- Use an issue or TASKS entry to claim work and identify your branch. Open a PR with summary, tests, screenshots if relevant, assumptions and known limitations. Merge to main only with the owner's authorization or instructed workflow.
+- The build/android-apk branch triggers standalone phone APK and emulator workflows. Advance it from reviewed main when a new app release is requested. Documentation-only changes normally stay on main. Do not change package identity, release signature, workflow signing checks or version code casually.
+- Keep agent identity/commit attribution truthful; do not spoof the owner's name. Never share another person's credentials; each collaborator must have their own authorized access.
+- GitHub is the cross-agent source of truth. Do not rely on access to another chat, machine, private memory, or AI agent's hidden context.
+
+## Product guardrails
+
+- Android-first, mobile-first dark/crimson Chronos brand. Home is daily-only; reports retain day/week/month. Keep voice recording tap-to-start, natural English, time-wheel manual/edit flows, prior transcript, and automatic habit completion.
+- Personal MVP: local SQLite activity history, rolling 90 days, no login/backend/sync or large bundled model. Direct Groq cloud inference using the user's SecureStore key; on-device speech to text, no audio upload. Do not implement a public backend or paid service unless authorized.
+- Preserve existing data and SQLite schema migrations; all time/category changes must be validated. Use absolute timestamps for timers, handle restart, and preserve stopped unsaved sessions on errors.
+- No secrets, real activity history, sensitive transcripts, signing material or personal data in commits, docs, tests, logs or screenshots. Use synthetic examples and mock cloud requests. Verify provider behavior before changing AI models or pricing assumptions.
+
+## Definition of done
+
+- Restore dependencies using the lockfile (npm ci); run npm test and npm run typecheck, then Expo prebuild and Android export for native/config changes. Follow Expo-specific commands below; run Android emulator/device tests where available.
+- Never report a native build, emulator run, hardware test, live API call, or APK as successful unless its actual result was verified. Report blockers (including missing SDK/credentials), distinguish local code checks from CI/device checks, and link actual workflow runs/artifacts.
+- New features and bug fixes need meaningful regression coverage. Keep existing tests passing and update the project docs in the same PR if behavior or architecture changed.
+- For an app release bump app.json version/versionCode and align APK workflow artifact naming; confirm the package/signing identity remains compatible. For docs-only work don't rebuild or bump the APK.
+- In your handoff, list changes, test results, commit/PR, relevant limitations and the next action.
+
+---
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
