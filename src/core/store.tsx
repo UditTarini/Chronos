@@ -3,10 +3,10 @@ import { AppState } from 'react-native';
 import { dateKey, type Activity, type Category } from './domain';
 import { cleanup,readAll } from './db';
 import { scheduleCleanup } from './background';
-type State={activities:Activity[];categories:Category[];preferences:Record<string,string>;date:string;setDate:(v:string)=>void;refresh:()=>Promise<void>;loading:boolean;error:string;cleanupWarning:string};
+type State={activities:Activity[];categories:Category[];preferences:Record<string,string>;showHomeSubcategories:boolean;date:string;setDate:(v:string)=>void;refresh:()=>Promise<void>;loading:boolean;error:string;cleanupWarning:string};
 const Context=createContext<State|null>(null);
 export function StoreProvider({children}:{children:ReactNode}){
- const [data,setData]=useState<{activities:Activity[];categories:Category[];preferences:Record<string,string>}>({activities:[],categories:[],preferences:{}});
+ const [data,setData]=useState<{activities:Activity[];categories:Category[];preferences:Record<string,string>;showHomeSubcategories:boolean}>({activities:[],categories:[],preferences:{},showHomeSubcategories:false});
  const [date,setDate]=useState(dateKey()),[loading,setLoading]=useState(true),[error,setError]=useState(''),[cleanupWarning,setCleanupWarning]=useState('');
  const refresh=useCallback(async()=>{setData(await readAll());setError('');},[]);
  useEffect(()=>{

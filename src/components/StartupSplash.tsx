@@ -20,7 +20,7 @@ export function StartupSplash(){
  return <View style={s.overlay} accessibilityLabel="Chronos starting">
   <View style={s.content}>
    <Image source={require('../../assets/icon.png')} resizeMode="contain" style={s.logo} onLoadEnd={()=>setImageReady(true)}/>
-   <Text style={s.name}>Chronos</Text>
+   <Text style={s.name}>Chronos<Text style={{color:'#e14b5b'}}>.</Text></Text>
   </View>
  </View>;
 }

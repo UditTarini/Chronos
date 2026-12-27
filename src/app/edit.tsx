@@ -4,6 +4,7 @@ import { router,useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../core/store';
 import { updateActivity,removeActivity } from '../core/db';
+import { subcategoryFor } from '../core/subcategories';
 import { fmtDuration,fromKey,type Activity } from '../core/domain';
 import { editedMinutes,latestPlacedEnd,minuteOf,wheelTime } from '../core/manual';
 import { TimeWheel } from '../components/TimeWheel';
@@ -14,7 +15,7 @@ export default function Edit(){
 }
 function EditForm({activity:a}:{activity:Activity}){
  const {activities,categories,refresh}=useStore(),insets=useSafeAreaInsets();
- const [title,setTitle]=useState(a.title),[duration,setDuration]=useState(String(a.minutes)),[categoryId,setCategory]=useState(a.categoryId),[placed,setPlaced]=useState(a.startMinute!==null);
+ const [title,setTitle]=useState(a.title),[subcategory,setSubcategory]=useState(subcategoryFor(a.title,a.subcategory)),[duration,setDuration]=useState(String(a.minutes)),[categoryId,setCategory]=useState(a.categoryId),[placed,setPlaced]=useState(a.startMinute!==null);
  const [defaultStart]=useState(()=>a.startMinute??Math.min(latestPlacedEnd(activities,a.date,a.id)??540,1440-a.minutes));
  const [start,setStart]=useState(()=>wheelTime(defaultStart)),[end,setEnd]=useState(()=>wheelTime((defaultStart+a.minutes)%1440));
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -35,7 +36,7 @@ function EditForm({activity:a}:{activity:Activity}){
  }
  async function save(){
   setBusy(true);setError('');
-  try{if(placed&&rangeError)throw new Error(rangeError);await updateActivity(a.id,{title,minutes,categoryId,date:a.date,startMinute:placed?startMinute:null});await refresh();router.back();}
+  try{if(placed&&rangeError)throw new Error(rangeError);await updateActivity(a.id,{title,subcategory,minutes,categoryId,date:a.date,startMinute:placed?startMinute:null});await refresh();router.back();}
   catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
  }
  function remove(){Alert.alert('Delete activity?','This will permanently remove the activity from Chronos.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>{void removeActivity(a.id).then(refresh).then(()=>router.back()).catch(e=>setError(String(e)));}}]);}
@@ -49,6 +50,7 @@ function EditForm({activity:a}:{activity:Activity}){
     <View style={[styles.row,{backgroundColor:'#231d24',padding:12,borderRadius:12}]}><Txt muted>Duration</Txt><Txt style={{color:'#ff8290',fontWeight:'700'}}>{fmtDuration(exactDuration)}</Txt></View>
     <ErrorText error={rangeError}/>
    </>:<><Txt muted>Duration (minutes)</Txt><TextInput accessibilityLabel="Duration in minutes" value={duration} onChangeText={setDuration} keyboardType="number-pad" style={styles.field}/></>}
+   <Txt muted>Subcategory</Txt><TextInput accessibilityLabel="Subcategory" value={subcategory} onChangeText={setSubcategory} style={styles.field} placeholder="Auto detect"/>
    <Txt muted>Category</Txt><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{categories.map(c=><Pressable key={c.id} onPress={()=>setCategory(c.id)} style={{padding:10,borderRadius:10,borderWidth:1,borderColor:categoryId===c.id?c.color:C.line,backgroundColor:categoryId===c.id?c.color+'25':C.bg}}><Txt style={{color:c.color}}>{c.name}</Txt></Pressable>)}</View>
    <ErrorText error={error}/><Action label="Save changes" disabled={busy||!title.trim()||!Number.isInteger(minutes)||minutes<1||!!(placed&&rangeError)} onPress={()=>void save()}/>
    <Action label="Delete activity" secondary onPress={remove}/>

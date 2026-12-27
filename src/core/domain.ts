@@ -1,5 +1,5 @@
 export type Category = { id: string; name: string; color: string };
-export type Activity = { id: string; title: string; minutes: number; categoryId: string; date: string; startMinute: number | null; createdAt: number };
+export type Activity = { id: string; title: string; minutes: number; categoryId: string; date: string; startMinute: number | null; createdAt: number; subcategory?: string | null };
 export type Draft = Omit<Activity, 'id' | 'createdAt' | 'categoryId'> & { categoryId: string | null };
 export type Period = 'Day' | 'Week' | 'Month';
 export const DEFAULT_CATEGORIES: Category[] = [

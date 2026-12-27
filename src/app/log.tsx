@@ -1,5 +1,5 @@
-import { useEffect,useMemo,useRef,useState,type SetStateAction } from 'react';
-import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet,Image,Alert } from 'react-native';
+import { useEffect,useMemo,useRef,useState,type ComponentRef,type SetStateAction } from 'react';
+import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet,Image,Alert,Keyboard,KeyboardAvoidingView } from 'react-native';
 import { router,useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExpoSpeechRecognitionModule,useSpeechRecognitionEvent } from 'expo-speech-recognition';
@@ -9,6 +9,9 @@ import { selectEnglishLocale,isLanguageError } from '../core/speech';
 import { fmtDuration,dateKey,fromKey,clock,type Draft } from '../core/domain';
 import { classify,normalize } from '../core/classifier';
 import { appendTranscript,clarificationContext } from '../core/entryUX';
+import { SlidingTabs } from '../components/SlidingTabs';
+import { buildTimeContext } from '../core/timeInference';
+import { subcategoryFor } from '../core/subcategories';
 import { SwipePanel } from '../components/SwipePanel';
 import { ClarificationRequiredError,extractActivities } from '../core/extraction';
 import { getGroqKey } from '../core/groqKey';
@@ -18,12 +21,18 @@ import { VoiceRecorder } from '../components/VoiceRecorder';
 import { Action,C,ErrorText,Icon,Panel,Txt,styles,type IconName } from '../components/ui';
 
 type Mode='voice'|'text'|'manual';
-const modes:{id:Mode;label:string;icon:IconName}[]=[{id:'voice',label:'Voice',icon:'mic-outline'},{id:'text',label:'Text',icon:'chatbox-outline'},{id:'manual',label:'Manual',icon:'time-outline'}];
+const modeValues=['voice','text','manual'] as const;
+const modeLabels={voice:'Voice',text:'Text',manual:'Manual'};
+const modeIcons:Record<Mode,IconName>={voice:'mic-outline',text:'chatbox-outline',manual:'time-outline'};
 export default function Log(){
  const params=useLocalSearchParams<{mode?:string;widget?:string;start?:string;end?:string}>();
  const {date,setDate,categories,activities,preferences,refresh,loading}=useStore();
  const day=params.widget==='1'?dateKey():date;
  const insets=useSafeAreaInsets();
+ const scrollRef=useRef<ComponentRef<typeof ScrollView>>(null);
+ const focusTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ function revealInput(){if(focusTimer.current)clearTimeout(focusTimer.current);focusTimer.current=setTimeout(()=>{const input=TextInput.State.currentlyFocusedInput();if(input)scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input,24,true);},120);}
+ useEffect(()=>{const listener=Keyboard.addListener('keyboardDidShow',revealInput);return()=>{listener.remove();if(focusTimer.current)clearTimeout(focusTimer.current);};},[]);
  const [mode,setMode]=useState<Mode>(params.mode==='text'?'text':params.mode==='manual'?'manual':'voice');
  const [cloudEnabled,setCloudEnabled]=useState(false);
  useEffect(()=>{let active=true;void getGroqKey().then(k=>{if(active)setCloudEnabled(Boolean(k));}).catch(()=>{});return()=>{active=false;};},[]);
@@ -39,7 +48,7 @@ export default function Log(){
  const {start:startTime,end:endTime}=manualTimes??initialTimes;
  const setStartTime=(action:SetStateAction<WheelTime>)=>setManualTimes(prev=>{const times=prev??initialTimes;return {...times,start:typeof action==='function'?action(times.start):action};});
  const setEndTime=(action:SetStateAction<WheelTime>)=>setManualTimes(prev=>{const times=prev??initialTimes;return {...times,end:typeof action==='function'?action(times.end):action};});
- const [activity,setActivity]=useState(''),[categoryId,setCategoryId]=useState<string|null>(null),[categoryOpen,setCategoryOpen]=useState(false);
+ const [activity,setActivity]=useState(''),[subcategory,setSubcategory]=useState(''),[categoryId,setCategoryId]=useState<string|null>(null),[categoryOpen,setCategoryOpen]=useState(false);
  const submitting=useRef(false),voiceActive=useRef(false),voiceLocale=useRef('en-US'),requestId=useRef(0);
  const stopRequested=useRef(false),baseText=useRef(''),finalText=useRef(''),interimText=useRef(''),transcript=useRef(''),startedAt=useRef(0),stopTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const canDownload=Platform.OS==='android'&&Number(Platform.Version)>=33;
@@ -69,7 +78,7 @@ export default function Log(){
   setError('');setBusy(true);submitting.current=true;
   const request=requestId.current;
   try{
-   const items=await extractActivities(clarificationContext(value,questions),day,categories,preferences,await getGroqKey());
+   const items=await extractActivities(clarificationContext(value,questions),day,categories,preferences,await getGroqKey(),fetch,buildTimeContext(activities,day));
    if(request!==requestId.current)return;
    submitting.current=false;setQuestions([]);await accept(items);
   }catch(e){if(request===requestId.current){if(e instanceof ClarificationRequiredError)setQuestions(prev=>prev[prev.length-1]===e.message?prev:[...prev,e.message]);else setError(e instanceof Error?e.message:String(e));}}
@@ -80,17 +89,18 @@ export default function Log(){
   const request=requestId.current;
   submitting.current=true;setBusy(true);setError('');
   try{
+   let inferredSubcategory=subcategoryFor(activity,subcategory);
    let chosen=selectedCategory?.id??categories.find(c=>c.id===preferences[normalize(activity)])?.id??null;
    const items=manualDrafts(activity,day,minuteOf(startTime),minuteOf(endTime),chosen);
    if(!chosen){
     const apiKey=await getGroqKey();
     if(apiKey){
-     try{const result=await extractActivities(activity+' for '+minutes+' minutes',day,categories,preferences,apiKey);if(result.length===1)chosen=result[0].categoryId;}
+     try{const result=await extractActivities(activity+' for '+minutes+' minutes',day,categories,preferences,apiKey);if(result.length===1){chosen=result[0].categoryId;if(!subcategory.trim())inferredSubcategory=subcategoryFor(activity,result[0].subcategory);}}
      catch{/* Exact times are already known; ask for the category instead. */}
     }else chosen=classify(activity,preferences).categoryId;
    }
    if(request!==requestId.current)return;
-   for(const item of items)item.categoryId=chosen;
+   for(const item of items){item.categoryId=chosen;item.subcategory=inferredSubcategory;}
    submitting.current=false;
    await accept(items,selectedCategory?items:[]);
   }catch(e){if(request===requestId.current)setError(e instanceof Error?e.message:String(e));}
@@ -171,12 +181,12 @@ export default function Log(){
   if(next===mode||busy)return;
   cancelVoice();setPending([]);setError('');setDownloadStatus('');setMode(next);
  }
- return <ScrollView style={{flex:1,backgroundColor:C.bg}} contentContainerStyle={[styles.page,{paddingTop:Math.max(insets.top,16),paddingBottom:Math.max(insets.bottom,20)}]} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+ return <KeyboardAvoidingView style={{flex:1,backgroundColor:C.bg}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView ref={scrollRef} style={{flex:1,backgroundColor:C.bg}} contentContainerStyle={[styles.page,{paddingTop:Math.max(insets.top,16),paddingBottom:Math.max(insets.bottom,20)}]} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
   <View style={styles.row}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><Image source={require('../../assets/brand.png')} style={{width:30,height:30,borderRadius:7}}/><Txt style={{fontSize:20,fontWeight:'700',letterSpacing:-.7}}>chronos</Txt></View>
    <Pressable accessibilityLabel="Close" onPress={close} disabled={busy} style={{padding:11}}><Icon name="close" color={C.ink}/></Pressable></View>
   <View style={styles.row}><Txt style={styles.title}>Log time</Txt><Txt muted style={{fontSize:12}}>{day===dateKey()?'Today, ':''}{fromKey(day).toLocaleDateString('en',{day:'numeric',month:'short'})}</Txt></View>
-  <SwipePanel values={['voice','text','manual'] as const} value={mode} onChange={changeMode} disabled={busy||recording||starting||stopping||pending.length>0}>
-  <View style={s.tabs}>{modes.map(m=><Pressable key={m.id} accessibilityRole="tab" accessibilityState={{selected:mode===m.id}} disabled={busy} onPress={()=>changeMode(m.id)} style={[s.tab,mode===m.id&&s.tabActive]}><Icon name={m.icon} size={16} color={mode===m.id?'#ff8795':C.muted}/><Txt style={{fontSize:13,fontWeight:'600',color:mode===m.id?'#ff8795':C.muted}}>{m.label}</Txt></Pressable>)}</View>
+  <SlidingTabs values={modeValues} value={mode} onChange={changeMode} labels={modeLabels} icons={modeIcons} disabled={busy}/>
+  <SwipePanel values={modeValues} value={mode} onChange={changeMode} disabled={busy||recording||starting||stopping||pending.length>0}>
   <ErrorText error={error}/>
   {!!question&&mode!=='manual'&&!pending.length&&<Panel><Txt style={styles.heading}>AI needs clarification</Txt><Txt>{question}</Txt><Txt muted>Record your answer or edit the existing text. Your previous input stays here.</Txt></Panel>}
   {pending.length>0?<Panel><Txt style={styles.heading}>Choose categories</Txt><Txt muted>Chronos will remember your selection for matching activities.</Txt>
@@ -188,11 +198,11 @@ export default function Log(){
    {(recording||stopping)&&<Action icon="stop-circle-outline" label={stopping?'Finishing…':'Stop recording'} disabled={stopping||busy} onPress={stop}/>}
    {missingLocale&&canDownload&&<Action secondary icon="download-outline" label={downloading?'Downloading English…':'Download English model'} disabled={downloading||starting||recording} onPress={()=>void downloadModel()}/>}
    {downloadStatus&&<Txt muted>{downloadStatus}</Txt>}
-   {!!text&&<><Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" value={text} editable={!recording&&!starting&&!stopping&&!busy} onChangeText={setText} multiline style={[s.field,{minHeight:82,textAlignVertical:'top'}]}/>{!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}</>}
+   {!!text&&<><Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" onFocus={revealInput} value={text} editable={!recording&&!starting&&!stopping&&!busy} onChangeText={setText} multiline style={[s.field,{minHeight:100,maxHeight:220,textAlignVertical:'top'}]}/>{!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}</>}
    <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('text')}><Txt muted>Enter manually instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
   </>:mode==='text'?<>
    <Txt style={styles.label}>Describe your activities</Txt>
-   <TextInput accessibilityLabel="Describe your activities" value={text} onChangeText={setText} placeholder="E.g. I slept from 1 am to 5 am, then exercised for an hour." placeholderTextColor={C.muted} multiline style={[s.field,{minHeight:170,textAlignVertical:'top'}]}/>
+   <TextInput accessibilityLabel="Describe your activities" onFocus={revealInput} value={text} onChangeText={setText} placeholder="E.g. I slept from 1 am to 5 am, then exercised for an hour." placeholderTextColor={C.muted} multiline style={[s.field,{minHeight:170,textAlignVertical:'top'}]}/>
    <View style={{flexDirection:'row',gap:8,alignItems:'flex-start'}}><Icon name="sparkles-outline" color={C.red} size={18}/><Txt muted style={{flex:1,fontSize:13}}>{cloudEnabled?'AI extracts activities, times and categories from your description.':'Add your Groq API key in Settings for natural-language AI. Basic offline entries still work.'}</Txt></View>
    <Action label={busy?'Processing…':'Add activities'} icon="arrow-forward" disabled={busy||loading||!text.trim()} onPress={()=>void submit(text)}/>
    <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('manual')}><Txt muted>Choose exact times instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
@@ -200,13 +210,14 @@ export default function Log(){
    {loading?<Txt muted>Loading activities…</Txt>:<View style={{flexDirection:'row',gap:8}}><TimeWheel label="Start time" value={startTime} onChange={setStartTime}/><TimeWheel label="End time" value={endTime} onChange={setEndTime}/></View>}
    {preset.dayComplete&&!manualTimes&&<Txt muted>The latest activity ends at midnight. Choose an earlier available time or another date.</Txt>}
    <View style={s.duration}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><Icon name="timer-outline" color="#ff8290"/><Txt muted>Duration</Txt></View><Txt style={{fontWeight:'700',fontSize:16,color:'#ff8290'}}>{fmtDuration(minutes)}{minuteOf(endTime)<minuteOf(startTime)?' · next day':''}</Txt></View>
-   <Txt style={styles.label}>Activity</Txt><TextInput accessibilityLabel="Activity" value={activity} onChangeText={setActivity} placeholder="What did you do?" placeholderTextColor={C.muted} style={s.field}/>
+   <Txt style={styles.label}>Activity</Txt><TextInput accessibilityLabel="Activity" onFocus={revealInput} value={activity} onChangeText={setActivity} placeholder="What did you do?" placeholderTextColor={C.muted} style={s.field}/>
+   <Txt style={styles.label}>Subcategory (optional)</Txt><TextInput accessibilityLabel="Subcategory" onFocus={revealInput} value={subcategory} onChangeText={setSubcategory} placeholder="Auto detect" placeholderTextColor={C.muted} style={s.field}/>
    <Txt style={styles.label}>Category</Txt><Pressable accessibilityRole="button" accessibilityLabel="Select category" accessibilityState={{expanded:categoryOpen}} onPress={()=>setCategoryOpen(v=>!v)} style={[s.field,{flexDirection:'row',alignItems:'center',gap:9}]}><View style={{width:9,height:9,borderRadius:5,backgroundColor:selectedCategory?.color??C.muted}}/><Txt style={{flex:1}}>{selectedCategory?.name??'Auto categorize'}</Txt><Icon name={categoryOpen?'chevron-up':'chevron-down'} size={16}/></Pressable>
    {categoryOpen&&<Panel>{[{id:null,name:'Auto categorize',color:C.muted},...categories].map(c=><Pressable key={c.id??'auto'} style={s.categoryOption} onPress={()=>{setCategoryId(c.id);setCategoryOpen(false);}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:c.color}}/><Txt style={{flex:1}}>{c.name}</Txt>{categoryId===c.id&&<Icon name="checkmark" color={C.red}/>}</Pressable>)}</Panel>}
    <Action icon="checkmark" label={busy?'Saving…':'Save activity'} disabled={busy||loading||!activity.trim()||minutes===0} onPress={()=>void submitManual()}/>
   </>}
  </SwipePanel>
- </ScrollView>;
+ </ScrollView></KeyboardAvoidingView>;
 }
 const s=StyleSheet.create({
  tabs:{flexDirection:'row',backgroundColor:C.panel,padding:4,gap:4,borderRadius:13,borderWidth:1,borderColor:C.line},
