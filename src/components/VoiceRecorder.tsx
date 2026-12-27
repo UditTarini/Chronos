@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { C, Icon, Txt } from './ui';
 const bars=[8,15,23,13,30,18,35,24,14,32,38,23,16,30,20,10,27,16,8];
-export function VoiceRecorder({recording,starting,stopping,seconds,volume}:{recording:boolean;starting:boolean;stopping:boolean;seconds:number;volume:number}){
+export function VoiceRecorder({recording,starting,stopping,seconds,volume,onPress,disabled}:{recording:boolean;starting:boolean;stopping:boolean;seconds:number;volume:number;onPress:()=>void;disabled:boolean}){
  const [pulse]=useState(()=>new Animated.Value(0));
  useEffect(()=>{
   if(!recording){pulse.stopAnimation();pulse.setValue(0);return;}
@@ -16,11 +16,11 @@ export function VoiceRecorder({recording,starting,stopping,seconds,volume}:{reco
    <Animated.View style={[s.ring,{width:190,height:190,backgroundColor:'#261a20',borderColor:'#542934',transform:[{scale}]}]}/>
    <Animated.View style={[s.ring,{width:158,height:158,backgroundColor:'#352029',borderColor:'#70333f',transform:[{scale}]}]}/>
    <View style={[s.ring,{width:126,height:126,backgroundColor:'#4d2630',borderColor:'#984253'}]}/>
-   <View style={s.mic}><Icon name="mic-outline" size={37} color="white"/></View>
+   <Pressable accessibilityRole="button" accessibilityLabel={recording?'Stop recording':'Start recording'} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.mic,disabled&&{opacity:.65}]}><Icon name={recording?'stop':'mic-outline'} size={37} color="white"/></Pressable>
   </View>
   <Txt style={{fontSize:34,fontWeight:'600',fontVariant:['tabular-nums']}}>{String(Math.floor(seconds/60)).padStart(2,'0')}:{String(seconds%60).padStart(2,'0')}</Txt>
   <View style={s.wave}>{bars.map((h,i)=><View key={i} style={{height:recording?Math.max(5,h*(.3+.7*volume)):5,width:3,borderRadius:3,backgroundColor:recording?'#e75b70':C.track}}/>)}</View>
-  <Txt muted style={{fontSize:13,textAlign:'center'}}>Speak naturally about your day.</Txt>
+  <Txt muted style={{fontSize:13,textAlign:'center'}}>{recording?'Speak naturally about your day. Tap the mic to stop.':'Tap the microphone to record.'}</Txt>
  </View>;
 }
 const s=StyleSheet.create({

@@ -8,10 +8,10 @@ An Android-first, voice-oriented personal time tracker. React Native, TypeScript
 - Direct Groq cloud extraction from English speech transcripts and text; Qwen3.8 27B with GPT-OSS 20B as fallback. No backend or on-device LLM.
 - Without a configured Groq key, basic offline duration parsing and deterministic category hints are available. Unclear categories are confirmed with the user; explicit choices are remembered.
 - Voice and free-text entry. Speech uses Android's installed **on-device speech recognizer** only; if unsupported or the English model is missing, manual input remains available.
-- Editable activities and optional start time (HH:MM). Durations without a start time are deliberately kept unassigned in the timeline. Placed activities cannot overlap or cross midnight; total durations cannot exceed 24 hours per day.
+- Editable activities and optional start/end time wheels. Manual entries default to the latest positioned activity’s end on the selected day. Durations without a start time are deliberately kept unassigned in the timeline. Placed activities cannot overlap or cross midnight; total durations cannot exceed 24 hours per day.
 - Local SQLite storage, custom categories, category percentages, day/week/month reports.
 - Rolling 90-day retention (including today); cleanup at application launch/resume and scheduled via Android's background task scheduler. The OS decides background execution times; this is not a guaranteed exact-midnight deletion.
-- Android 4x2 home-screen widget with Record voice and Enter manually actions. These launch the relevant entry screen; voice mode automatically starts after Android permits offline recording.
+- Android 4x2 home-screen widget with Record voice and Enter manually actions. These launch the relevant entry screen; voice mode stays idle until the user taps the central microphone button.
 - Android backup is disabled in the manifest. The database is app-private, not SQLCipher encrypted. Activity records are stored locally. Groq receives activity descriptions, date and category labels only when a key is configured; audio is not uploaded.
 
 ## Configure Groq (personal use)

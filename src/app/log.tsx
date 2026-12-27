@@ -1,5 +1,5 @@
-import { useEffect,useRef,useState } from 'react';
-import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet } from 'react-native';
+import { useEffect,useMemo,useRef,useState,type SetStateAction } from 'react';
+import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet,Image } from 'react-native';
 import { router,useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExpoSpeechRecognitionModule,useSpeechRecognitionEvent } from 'expo-speech-recognition';
@@ -10,7 +10,7 @@ import { fmtDuration,dateKey,fromKey,type Draft } from '../core/domain';
 import { classify,normalize } from '../core/classifier';
 import { extractActivities } from '../core/extraction';
 import { getGroqKey } from '../core/groqKey';
-import { elapsedMinutes,manualDrafts,minuteOf,wheelTime } from '../core/manual';
+import { elapsedMinutes,manualDrafts,manualTimeDefaults,minuteOf,wheelTime,type WheelTime } from '../core/manual';
 import { TimeWheel } from '../components/TimeWheel';
 import { VoiceRecorder } from '../components/VoiceRecorder';
 import { Action,C,ErrorText,Icon,Panel,Txt,styles,type IconName } from '../components/ui';
@@ -19,7 +19,7 @@ type Mode='voice'|'text'|'manual';
 const modes:{id:Mode;label:string;icon:IconName}[]=[{id:'voice',label:'Voice',icon:'mic-outline'},{id:'text',label:'Text',icon:'chatbox-outline'},{id:'manual',label:'Manual',icon:'time-outline'}];
 export default function Log(){
  const params=useLocalSearchParams<{mode?:string;widget?:string}>();
- const {date,setDate,categories,preferences,refresh,loading}=useStore();
+ const {date,setDate,categories,activities,preferences,refresh,loading}=useStore();
  const day=params.widget==='1'?dateKey():date;
  const insets=useSafeAreaInsets();
  const [mode,setMode]=useState<Mode>(params.mode==='text'?'text':params.mode==='manual'?'manual':'voice');
@@ -29,10 +29,14 @@ export default function Log(){
  const [pending,setPending]=useState<Draft[]>([]),[learnedIds,setLearnedIds]=useState<number[]>([]),[busy,setBusy]=useState(false);
  const [starting,setStarting]=useState(false),[downloading,setDownloading]=useState(false),[missingLocale,setMissingLocale]=useState<string|null>(null),[downloadStatus,setDownloadStatus]=useState('');
  const [seconds,setSeconds]=useState(0),[volume,setVolume]=useState(0);
- const [startTime,setStartTime]=useState(()=>{const now=new Date();return wheelTime(day===dateKey()?Math.max(0,now.getHours()*60+now.getMinutes()-60):540);});
- const [endTime,setEndTime]=useState(()=>{const now=new Date();return wheelTime(day===dateKey()?Math.max(1,now.getHours()*60+now.getMinutes()):630);});
+ const [manualTimes,setManualTimes]=useState<{start:WheelTime;end:WheelTime}|null>(null);
+ const preset=useMemo(()=>mode==='manual'?manualTimeDefaults(activities,day):{start:0,end:0,dayComplete:false},[activities,day,mode]); // Recalculate on opening Manual.
+ const initialTimes=useMemo(()=>({start:wheelTime(preset.start),end:wheelTime(preset.end)}),[preset]);
+ const {start:startTime,end:endTime}=manualTimes??initialTimes;
+ const setStartTime=(action:SetStateAction<WheelTime>)=>setManualTimes(prev=>{const times=prev??initialTimes;return {...times,start:typeof action==='function'?action(times.start):action};});
+ const setEndTime=(action:SetStateAction<WheelTime>)=>setManualTimes(prev=>{const times=prev??initialTimes;return {...times,end:typeof action==='function'?action(times.end):action};});
  const [activity,setActivity]=useState(''),[categoryId,setCategoryId]=useState<string|null>(null),[categoryOpen,setCategoryOpen]=useState(false);
- const submitting=useRef(false),autoStarted=useRef(false),voiceActive=useRef(false),voiceLocale=useRef('en-US'),requestId=useRef(0);
+ const submitting=useRef(false),voiceActive=useRef(false),voiceLocale=useRef('en-US'),requestId=useRef(0);
  const stopRequested=useRef(false),finalText=useRef(''),interimText=useRef(''),transcript=useRef(''),startedAt=useRef(0),stopTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const canDownload=Platform.OS==='android'&&Number(Platform.Version)>=33;
  const minutes=elapsedMinutes(minuteOf(startTime),minuteOf(endTime));
@@ -158,14 +162,13 @@ export default function Log(){
   transcript.current=interimText.current||finalText.current;setText(transcript.current);
  });
  useEffect(()=>{if(!recording)return;const timer=setInterval(()=>setSeconds(Math.floor((Date.now()-startedAt.current)/1000)),250);return()=>clearInterval(timer);},[recording]);
- useEffect(()=>{if(mode!=='voice'){autoStarted.current=false;return;}if(!loading&&!autoStarted.current){autoStarted.current=true;void start();}},[loading,mode]); // eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>()=>{requestId.current++;voiceActive.current=false;clearStopTimer();try{ExpoSpeechRecognitionModule.abort();}catch{}},[]);
  function changeMode(next:Mode){
   if(next===mode||busy)return;
   cancelVoice();setPending([]);setError('');setDownloadStatus('');setMode(next);
  }
  return <ScrollView style={{flex:1,backgroundColor:C.bg}} contentContainerStyle={[styles.page,{paddingTop:Math.max(insets.top,16),paddingBottom:Math.max(insets.bottom,20)}]} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-  <View style={styles.row}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><Icon name="time-outline" color={C.red} size={23}/><Txt style={{fontSize:20,fontWeight:'700',letterSpacing:-.7}}>chronos</Txt></View>
+  <View style={styles.row}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><Image source={require('../../assets/brand.png')} style={{width:30,height:30,borderRadius:7}}/><Txt style={{fontSize:20,fontWeight:'700',letterSpacing:-.7}}>chronos</Txt></View>
    <Pressable accessibilityLabel="Close" onPress={close} disabled={busy} style={{padding:11}}><Icon name="close" color={C.ink}/></Pressable></View>
   <View style={styles.row}><Txt style={styles.title}>Log time</Txt><Txt muted style={{fontSize:12}}>{day===dateKey()?'Today, ':''}{fromKey(day).toLocaleDateString('en',{day:'numeric',month:'short'})}</Txt></View>
   <View style={s.tabs}>{modes.map(m=><Pressable key={m.id} accessibilityRole="tab" accessibilityState={{selected:mode===m.id}} disabled={busy} onPress={()=>changeMode(m.id)} style={[s.tab,mode===m.id&&s.tabActive]}><Icon name={m.icon} size={16} color={mode===m.id?'#ff8795':C.muted}/><Txt style={{fontSize:13,fontWeight:'600',color:mode===m.id?'#ff8795':C.muted}}>{m.label}</Txt></Pressable>)}</View>
@@ -174,9 +177,9 @@ export default function Log(){
    {pending.map((a,i)=><View key={i} style={{gap:8}}><Txt style={{fontWeight:'600'}}>{a.title} · {fmtDuration(a.minutes)}</Txt>{learnedIds.includes(i)?<View style={s.chips}>{categories.map(c=><Pressable key={c.id} onPress={()=>setPending(p=>p.map((x,j)=>j===i?{...x,categoryId:c.id}:x))} style={[s.chip,{backgroundColor:a.categoryId===c.id?c.color+'40':C.bg,borderColor:a.categoryId===c.id?c.color:C.line}]}><Txt style={{color:c.color,fontSize:13}}>{c.name}</Txt></Pressable>)}</View>:<Txt muted>{categories.find(c=>c.id===a.categoryId)?.name}</Txt>}</View>)}
    <Action label="Save activities" disabled={busy||pending.some(x=>!x.categoryId)} onPress={()=>void commit(pending,pending.filter((_,i)=>learnedIds.includes(i)))}/><Action secondary label="Back to entry" onPress={()=>setPending([])}/>
   </Panel>:mode==='voice'?<>
-   <VoiceRecorder recording={recording} starting={starting} stopping={stopping} seconds={seconds} volume={volume}/>
+   <VoiceRecorder recording={recording} starting={starting} stopping={stopping} seconds={seconds} volume={volume} disabled={busy||loading||starting||downloading||stopping} onPress={()=>recording?stop():void start()}/>
    <Txt muted style={{fontSize:12,textAlign:'center'}}>{cloudEnabled?'Audio stays on device. Transcripts are processed by Groq.':'Add your Groq API key in Settings for AI extraction.'}</Txt>
-   <Action icon={recording?'stop-circle-outline':'mic-outline'} label={stopping?'Finishing…':recording?'Stop recording':starting?'Checking English model…':'Start recording'} disabled={busy||loading||starting||downloading||stopping} onPress={()=>recording?stop():void start()}/>
+   {(recording||stopping)&&<Action icon="stop-circle-outline" label={stopping?'Finishing…':'Stop recording'} disabled={stopping||busy} onPress={stop}/>}
    {missingLocale&&canDownload&&<Action secondary icon="download-outline" label={downloading?'Downloading English…':'Download English model'} disabled={downloading||starting||recording} onPress={()=>void downloadModel()}/>}
    {downloadStatus&&<Txt muted>{downloadStatus}</Txt>}
    {!!text&&<><Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" value={text} editable={!recording&&!busy} onChangeText={setText} multiline style={[s.field,{minHeight:82,textAlignVertical:'top'}]}/>{!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}</>}
@@ -188,7 +191,8 @@ export default function Log(){
    <Action label={busy?'Processing…':'Add activities'} icon="arrow-forward" disabled={busy||loading||!text.trim()} onPress={()=>void submit(text)}/>
    <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('manual')}><Txt muted>Choose exact times instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
   </>:<>
-   <View style={{flexDirection:'row',gap:8}}><TimeWheel label="Start time" value={startTime} onChange={setStartTime}/><TimeWheel label="End time" value={endTime} onChange={setEndTime}/></View>
+   {loading?<Txt muted>Loading activities…</Txt>:<View style={{flexDirection:'row',gap:8}}><TimeWheel label="Start time" value={startTime} onChange={setStartTime}/><TimeWheel label="End time" value={endTime} onChange={setEndTime}/></View>}
+   {preset.dayComplete&&!manualTimes&&<Txt muted>The latest activity ends at midnight. Choose an earlier available time or another date.</Txt>}
    <View style={s.duration}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><Icon name="timer-outline" color="#ff8290"/><Txt muted>Duration</Txt></View><Txt style={{fontWeight:'700',fontSize:16,color:'#ff8290'}}>{fmtDuration(minutes)}{minuteOf(endTime)<minuteOf(startTime)?' · next day':''}</Txt></View>
    <Txt style={styles.label}>Activity</Txt><TextInput accessibilityLabel="Activity" value={activity} onChangeText={setActivity} placeholder="What did you do?" placeholderTextColor={C.muted} style={s.field}/>
    <Txt style={styles.label}>Category</Txt><Pressable accessibilityRole="button" accessibilityLabel="Select category" accessibilityState={{expanded:categoryOpen}} onPress={()=>setCategoryOpen(v=>!v)} style={[s.field,{flexDirection:'row',alignItems:'center',gap:9}]}><View style={{width:9,height:9,borderRadius:5,backgroundColor:selectedCategory?.color??C.muted}}/><Txt style={{flex:1}}>{selectedCategory?.name??'Auto categorize'}</Txt><Icon name={categoryOpen?'chevron-up':'chevron-down'} size={16}/></Pressable>

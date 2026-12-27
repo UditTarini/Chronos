@@ -1,4 +1,4 @@
-import { dateKey, shiftDay, type Draft } from './domain.ts';
+import { dateKey, shiftDay, type Activity, type Draft } from './domain.ts';
 export type WheelTime = { hour: number; minute: number; period: 'AM' | 'PM' };
 export function wheelTime(minutes: number): WheelTime {
  const h=Math.floor(minutes/60)%24;
@@ -17,4 +17,24 @@ export function manualDrafts(title:string,date:string,start:number,end:number,ca
  const next=shiftDay(date,1);
  if(next>today)throw new Error('The end time is tomorrow. Choose a time within today, or log the remaining time tomorrow.');
  return [first,{...first,date:next,startMinute:0,minutes:minutes-first.minutes}];
+}
+
+/** Most recent positioned end on the selected date; duration-only entries have no clock time. */
+export function latestPlacedEnd(items:readonly Activity[],date:string,ignoreId?:string):number|null {
+ const ends=items.filter(a=>a.date===date&&a.id!==ignoreId&&a.startMinute!==null).map(a=>a.startMinute!+a.minutes);
+ return ends.length?Math.max(...ends):null;
+}
+export function manualTimeDefaults(items:readonly Activity[],date:string,now=new Date()) {
+ const latest=latestPlacedEnd(items,date),today=date===dateKey(now),current=now.getHours()*60+now.getMinutes();
+ if(latest===1440)return {start:0,end:0,dayComplete:true};
+ const start=latest??(today?Math.max(0,current-60):540);
+ const end=today&&current>start?current:Math.min(1440,start+60);
+ return {start,end:end%1440,dayComplete:false};
+}
+/** Editing preserves one activity on its original date. 12 AM may be the end of that day. */
+export function editedMinutes(start:number,end:number,allowFullDay=false) {
+ if(start===end)return allowFullDay&&start===0?1440:0;
+ if(end===0)return 1440-start;
+ if(end<start)throw new Error('End time must be after start time on the selected day.');
+ return end-start;
 }
