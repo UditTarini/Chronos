@@ -49,3 +49,13 @@ test('custom habit matches specific activity, not every broad category',()=>{
  assert.equal(matchesHabit(h,row('Studied Spanish',30,600,today,'Studying')),true);
  assert.equal(matchesHabit(habit('Guitar practice','any'),row('Practiced guitar',30,600,today,'Music')),true);
 });
+
+test('custom habit activities can be selected and reused without logging activity first',async()=>{
+ const {habitActivityOptions}=await import('../src/core/habits.ts');
+ const names=habitActivityOptions(['Guitar practice'],[],['guitar practice','Language practice']);
+ assert.equal(names.filter(x=>x.toLowerCase()==='guitar practice').length,1);
+ assert.ok(names.includes('Language practice'));
+ const h=habit('Guitar practice','any');
+ assert.equal(habitStatus(h,[],today,today).done,false);
+ assert.equal(habitStatus(h,[row('Practiced guitar',25,700,today,'Guitar practice')],today,today).done,true);
+});

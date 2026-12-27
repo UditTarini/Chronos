@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useStore } from '../core/store';
 import { dateKey, fromKey, shiftDay, weekStart, periodDates, retentionCutoff, totals, fmtDuration, clock, type Activity, type Category, type Period } from '../core/domain';
 import { latestFirst,timelineSlot } from '../core/entryUX';
+import { dateStripWeeks,dateOnWeek } from '../core/dateStrip';
 import { HabitOverview } from './HabitOverview';
 import { SlidingTabs } from './SlidingTabs';
 import { subcategoryTotals,subcategoryFor } from '../core/subcategories';
@@ -43,19 +44,21 @@ const dayTabs=['Activities','Timeline'] as const;
 const summaryTabs=['Categories','Subcategories'] as const;
 export default function Dashboard({report=false}:{report?:boolean}){
  const {activities,categories,date,setDate,loading,error,showHomeSubcategories}=useStore();
- const [period,setPeriod]=useState<Period>(report?'Week':'Day'),[dayTab,setDayTab]=useState<'Activities'|'Timeline'>('Activities'),[summaryTab,setSummaryTab]=useState<'Categories'|'Subcategories'>('Categories');
+ const [reportPeriod,setReportPeriod]=useState<Period>('Week'),[dayTab,setDayTab]=useState<'Activities'|'Timeline'>('Activities'),[summaryTab,setSummaryTab]=useState<'Categories'|'Subcategories'>('Categories');
+ const period:Period=report?reportPeriod:'Day';
  const today=dateKey(),day=fromKey(date),dates=periodDates(date,period,today),items=activities.filter(a=>dates.includes(a.date));
- const week=Array.from({length:7},(_,i)=>shiftDay(weekStart(date),i));
+ const weekKey=weekStart(date),weeks=dateStripWeeks(today);
+ const week=Array.from({length:7},(_,i)=>shiftDay(weekKey,i));
  const summary=<Summary items={items} categories={categories} days={Math.max(1,dates.length)}/>;
  return <ScrollView contentContainerStyle={styles.page}>
  <DayHeader title={report?'Time reports':date===today?'Today':day.toLocaleDateString('en',{day:'numeric',month:'short'})} subtitle={day.toLocaleDateString('en',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} calendar/><ErrorText error={error}/>
- {!report&&period==='Day'&&<View style={s.weekstrip}>{week.map(d=>{const x=fromKey(d),selected=d===date,disabled=d>today||d<retentionCutoff(today);return <Pressable key={d} disabled={disabled} onPress={()=>setDate(d)} style={[s.weekItem,selected&&{backgroundColor:C.red,borderColor:C.red},disabled&&{opacity:.3}]} accessibilityLabel={x.toDateString()} accessibilityState={{selected}}><Txt muted={!selected} style={{fontSize:11}}>{x.toLocaleDateString('en',{weekday:'short'})}</Txt><Txt style={{fontSize:16,fontWeight:'600'}}>{x.getDate()}</Txt><View style={{width:4,height:4,borderRadius:3,backgroundColor:activities.some(a=>a.date===d)?selected?'white':C.red:'transparent'}}/></Pressable>;})}</View>}
- <SlidingTabs values={periods} value={period} onChange={setPeriod}/>
+ {!report&&<SwipePanel values={weeks} value={weekKey} onChange={w=>setDate(dateOnWeek(date,w,today))}><View style={s.weekstrip}>{week.map(d=>{const x=fromKey(d),selected=d===date,disabled=d>today||d<retentionCutoff(today);return <Pressable key={d} disabled={disabled} onPress={()=>setDate(d)} style={[s.weekItem,selected&&{backgroundColor:C.red,borderColor:C.red},disabled&&{opacity:.3}]} accessibilityLabel={x.toDateString()} accessibilityState={{selected}}><Txt muted={!selected} style={{fontSize:11}}>{x.toLocaleDateString('en',{weekday:'short'})}</Txt><Txt style={{fontSize:16,fontWeight:'600'}}>{x.getDate()}</Txt><View style={{width:4,height:4,borderRadius:3,backgroundColor:activities.some(a=>a.date===d)?selected?'white':C.red:'transparent'}}/></Pressable>;})}</View></SwipePanel>}
+ {report&&<SlidingTabs values={periods} value={period} onChange={setReportPeriod}/>}
  {loading?<Txt muted>Loading activities…</Txt>:<>
- {!report&&showHomeSubcategories?<><SlidingTabs values={summaryTabs} value={summaryTab} onChange={setSummaryTab}/><SwipePanel values={summaryTabs} value={summaryTab} onChange={setSummaryTab}>{summaryTab==='Categories'?summary:<SubcategorySummary items={items} categories={categories}/>}</SwipePanel></>:<SwipePanel values={periods} value={period} onChange={setPeriod}>{summary}</SwipePanel>}
- {period!=='Day'&&<SwipePanel values={periods} value={period} onChange={setPeriod}><ReportChart dates={dates} items={items} categories={categories} period={period}/></SwipePanel>}
+ {!report&&showHomeSubcategories?<><SlidingTabs values={summaryTabs} value={summaryTab} onChange={setSummaryTab}/><SwipePanel values={summaryTabs} value={summaryTab} onChange={setSummaryTab}>{summaryTab==='Categories'?summary:<SubcategorySummary items={items} categories={categories}/>}</SwipePanel></>:report?<SwipePanel values={periods} value={period} onChange={setReportPeriod}>{summary}</SwipePanel>:summary}
+ {period!=='Day'&&<SwipePanel values={periods} value={period} onChange={setReportPeriod}><ReportChart dates={dates} items={items} categories={categories} period={period}/></SwipePanel>}
  {report&&<SubcategorySummary items={items} categories={categories}/>}
- {!report&&period==='Day'&&<HabitOverview/>}
+ {!report&&<HabitOverview/>}
  {period==='Day'&&<><SlidingTabs values={dayTabs} value={dayTab} onChange={setDayTab}/><SwipePanel values={dayTabs} value={dayTab} onChange={setDayTab}>{dayTab==='Activities'?<ActivityList items={items} categories={categories}/>:<Timeline items={items} categories={categories} date={date}/>}</SwipePanel></>}
  </>}
  </ScrollView>;

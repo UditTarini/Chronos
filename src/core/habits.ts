@@ -14,6 +14,17 @@ const aliases:[string,RegExp][]=[
  ['cooking',/\b(cook\w*|meal prep)\b/i],
 ];
 const key=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+export const DEFAULT_HABIT_ACTIVITIES=['Sleep','Studying','Exercise','Swimming','Walking','Reading','Cooking','Meditation','Coding'] as const;
+/** Saved custom activities are reusable even if the activity has never been logged. */
+export function habitActivityOptions(saved:readonly string[],logged:readonly string[],added:readonly string[]=[]){
+ const names=new Map<string,string>();
+ for(const raw of [...DEFAULT_HABIT_ACTIVITIES,...saved,...added,...logged.slice(0,24)]){
+  const name=raw.trim();
+  if(name&&!names.has(name.toLowerCase()))names.set(name.toLowerCase(),name);
+ }
+ return [...names.values()];
+}
+
 export function habitActivityKey(value:string){
  const s=key(value);
  return aliases.find(([,pattern])=>pattern.test(s))?.[0]??key(subcategoryFor(value));

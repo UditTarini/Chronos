@@ -31,7 +31,7 @@ export default function Pomodoro(){
   <View style={styles.row}><View style={{gap:4}}><Txt style={styles.title}>Pomodoro</Txt><Txt muted>Make time for focus.</Txt></View><Pressable accessibilityLabel="Timer settings" disabled={!ready||busy||running} onPress={edit} style={{padding:12,opacity:running?.4:1,backgroundColor:C.panel,borderRadius:12}}><Icon name="settings-outline" color={C.red}/></Pressable></View>
   <SlidingTabs values={modes} labels={{focus:'Focus',break:'Break'}} value={state.mode} onChange={modeChange} disabled={!ready||busy}/>
   <View style={{alignItems:'center',justifyContent:'center',paddingVertical:22,gap:18}}>
-   <ProgressRing size={size} stroke={12} fraction={remaining/timerDuration(state)}>
+   <ProgressRing depleteClockwise size={size} stroke={12} fraction={remaining/timerDuration(state)}>
     <Txt muted style={{fontSize:13,fontWeight:'600'}}>{label}</Txt><Txt style={{fontSize:53,fontWeight:'700',fontVariant:['tabular-nums'],letterSpacing:-2}}>{timerText(remaining)}</Txt><Txt muted>{complete?'Session complete':running?'Running':remaining<timerDuration(state)?'Paused':'Ready to start'}</Txt>
    </ProgressRing>
    {complete&&<Txt style={{color:'#75c6a4',fontWeight:'600'}}>{state.mode==='focus'?'Focus complete. Take a break.':'Break complete. Ready to focus?'}</Txt>}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Smoke test a clean Chronos install using an actual running Android emulator."""
 import os, re, subprocess, time, xml.etree.ElementTree as ET
+from datetime import date, timedelta
 from pathlib import Path
 PKG='com.chronos.timetracker'
 ART=Path('android-smoke-artifacts')
@@ -55,6 +56,19 @@ def main():
     adb('shell','wm','density','440')
     start()
     check('Total time logged')
+    assert not any(n.get('text') in ('Day','Week','Month') for n in snapshot()),'Period tabs should appear only in Reports'
+    today=date.fromisoformat(adb('shell','date','+%F').strip())
+    today_label=today.strftime('%a %b %d %Y')
+    previous_label=(today-timedelta(days=7)).strftime('%a %b %d %Y')
+    day_cell=wait_node(today_label,exact=True)
+    _,top,_,bottom=map(int,re.findall(r'\d+',day_cell.get('bounds','')))
+    y=str((top+bottom)//2)
+    adb('shell','input','swipe','150',y,'930',y,'400')
+    wait_node(previous_label,exact=True)
+    assert wait_node(previous_label,exact=True).get('selected')=='true','Previous week date not selected'
+    adb('shell','input','swipe','930',y,'150',y,'400')
+    assert wait_node(today_label,exact=True).get('selected')=='true','Current date not restored'
+    print('PASS: Home has daily view and weekly date-row swipes',flush=True)
     scroll_to('No activities logged')
     check('No activities logged')
     shot('01-empty-dashboard')
@@ -204,6 +218,21 @@ def main():
     check('1 / 1')
     shot('11-habits-completed')
     print('PASS: Habit auto-completion from existing activity',flush=True)
+    tap('New habit',exact=True)
+    tap('Habit name',klass='android.widget.EditText',exact=True)
+    adb('shell','input','text','Practice%sguitar')
+    adb('shell','input','keyevent','4')
+    tap('Add new activity',exact=True)
+    tap('New activity name',klass='android.widget.EditText',exact=True)
+    adb('shell','input','text','Guitar%spractice')
+    adb('shell','input','keyevent','4')
+    tap('Add activity',exact=True)
+    assert wait_node('Guitar practice',exact=True).get('selected')=='true','New activity is not selected'
+    scroll_to('Create habit',klass='android.widget.Button')
+    tap('Create habit',klass='android.widget.Button',exact=True)
+    scroll_to('Practice guitar')
+    check('Practice guitar')
+    print('PASS: New custom habit activity without a previous log',flush=True)
     tap('Open sidebar menu',exact=True)
     tap('Pomodoro',exact=True)
     check('20:00')
@@ -228,6 +257,7 @@ def main():
     tap('Personal',exact=True)
     scroll_to('Start tracking')
     tap('Start tracking',exact=True)
+    scroll_to('Recording activity')
     check('Recording activity')
     def elapsed_seconds():
         for n in snapshot():
@@ -246,6 +276,7 @@ def main():
     shot('13-live-log-restored')
     scroll_to('Stop & Log')
     tap('Stop & Log',exact=True)
+    scroll_to('Activity logged')
     check('Activity logged')
     check('Cooking')
     shot('14-live-log-saved')

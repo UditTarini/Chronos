@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, StyleSheet, Text } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { useStore } from '../core/store';
 
+// Keep the native splash on screen until the matching artwork has been painted.
 void SplashScreen.preventAutoHideAsync().catch(()=>{});
 SplashScreen.setOptions({duration:0,fade:false});
 
@@ -11,25 +12,36 @@ export function StartupSplash(){
  const [imageReady,setImageReady]=useState(false);
  const [minimumDone,setMinimumDone]=useState(false);
  const [finished,setFinished]=useState(false);
- const [opacity]=useState(()=>new Animated.Value(1));
+ const [brandOpacity]=useState(()=>new Animated.Value(1));
+ const [backdropOpacity]=useState(()=>new Animated.Value(1));
  useEffect(()=>{
   if(!imageReady)return;
-  void SplashScreen.hideAsync().catch(()=>{});
-  const timer=setTimeout(()=>setMinimumDone(true),650);
-  return ()=>clearTimeout(timer);
+  let secondFrame=0,timer:ReturnType<typeof setTimeout>|undefined;
+  const firstFrame=requestAnimationFrame(()=>{
+   secondFrame=requestAnimationFrame(()=>{
+    void SplashScreen.hideAsync().catch(()=>{});
+    timer=setTimeout(()=>setMinimumDone(true),450);
+   });
+  });
+  return ()=>{cancelAnimationFrame(firstFrame);if(secondFrame)cancelAnimationFrame(secondFrame);if(timer!==undefined)clearTimeout(timer);};
  },[imageReady]);
  useEffect(()=>{
   if(!minimumDone||loading||finished)return;
-  const fade=Animated.timing(opacity,{toValue:0,duration:420,easing:Easing.out(Easing.cubic),useNativeDriver:true});
+  // Fade the branding on a solid dark canvas, then reveal the loaded app.
+  // No scaling, motion or overlapping text from the dashboard.
+  const fade=Animated.sequence([
+   Animated.timing(brandOpacity,{toValue:0,duration:1000,easing:Easing.inOut(Easing.cubic),useNativeDriver:true}),
+   Animated.timing(backdropOpacity,{toValue:0,duration:350,easing:Easing.inOut(Easing.quad),useNativeDriver:true}),
+  ]);
   fade.start(({finished:done})=>{if(done)setFinished(true);});
   return ()=>fade.stop();
- },[minimumDone,loading,finished,opacity]);
+ },[minimumDone,loading,finished,brandOpacity,backdropOpacity]);
  if(finished)return null;
- return <Animated.View style={[s.overlay,{opacity}]} accessibilityLabel="Chronos starting">
-  <View style={s.content}>
+ return <Animated.View style={[s.overlay,{opacity:backdropOpacity}]} accessibilityLabel="Chronos starting">
+  <Animated.View style={[s.content,{opacity:brandOpacity}]}>
    <Image source={require('../../assets/icon.png')} resizeMode="contain" style={s.logo} onLoadEnd={()=>setImageReady(true)}/>
    <Text style={s.name}>chronos<Text style={{color:'#e14b5b'}}>.</Text></Text>
-  </View>
+  </Animated.View>
  </Animated.View>;
 }
 const s=StyleSheet.create({

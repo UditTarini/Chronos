@@ -3,7 +3,7 @@ import { Alert,KeyboardAvoidingView,Platform,Pressable,ScrollView,TextInput,View
 import { useStore } from '../../core/store';
 import { saveHabit,deleteHabit } from '../../core/db';
 import { dateKey,fromKey,shiftDay,retentionCutoff } from '../../core/domain';
-import { habitStatus,habitRuleLabel,habitActivityKey,validateHabit,type Habit,type HabitDraft,type HabitRule } from '../../core/habits';
+import { habitStatus,habitRuleLabel,habitActivityKey,habitActivityOptions,validateHabit,type Habit,type HabitDraft,type HabitRule } from '../../core/habits';
 import { subcategoryFor } from '../../core/subcategories';
 import { wheelTime,minuteOf,type WheelTime } from '../../core/manual';
 import { TimeWheel } from '../../components/TimeWheel';
@@ -11,16 +11,21 @@ import { Action,C,Icon,Panel,Txt,ErrorText,styles,type IconName } from '../../co
 import { DayHeader } from '../../components/Dashboard';
 import { ProgressRing } from '../../components/ProgressRing';
 
-const options=['Sleep','Studying','Exercise','Swimming','Walking','Reading','Cooking','Meditation','Coding','Other'];
 const iconFor=(activity:string):IconName=>({sleep:'moon-outline',studying:'book-outline',exercise:'barbell-outline',swimming:'water-outline',walking:'walk-outline',reading:'book-outline',cooking:'restaurant-outline',meditation:'leaf-outline',coding:'code-slash-outline'} as Record<string,IconName>)[habitActivityKey(activity)]??'checkbox-outline';
 const rules:{value:HabitRule;label:string}[]=[{value:'any',label:'Complete the activity'},{value:'duration',label:'Minimum duration'},{value:'time',label:'Start within a time window'}];
 function HabitForm({habit,onClose}:{habit:Habit|null;onClose:()=>void}){
- const {activities,refresh}=useStore();
+ const {activities,habits,refresh}=useStore();
  const [name,setName]=useState(habit?.name??''),[activity,setActivity]=useState(habit?.activity??'Studying'),[rule,setRule]=useState<HabitRule>(habit?.rule??'duration'),[duration,setDuration]=useState(String(habit?.targetMinutes??60));
  const [start,setStart]=useState<WheelTime>(()=>wheelTime(habit?.windowStart??1200)),[end,setEnd]=useState<WheelTime>(()=>wheelTime(habit?.windowEnd??1380));
- const [custom,setCustom]=useState(!!habit&&!options.includes(habit.activity)),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const known=[...new Set([...options.filter(x=>x!=='Other'),...activities.map(a=>subcategoryFor(a.title,a.subcategory))])].slice(0,24);
- function choose(value:string){setActivity(value);setCustom(false);if(value==='Sleep'&&!habit){setDuration('480');setStart(wheelTime(1200));setEnd(wheelTime(1380));}}
+ const [adding,setAdding]=useState(false),[newActivity,setNewActivity]=useState(''),[added,setAdded]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const known=habitActivityOptions(habits.map(h=>h.activity),activities.map(a=>subcategoryFor(a.title,a.subcategory)),[...(habit?[habit.activity]:[]),...added]);
+ function choose(value:string){setActivity(value);setAdding(false);setNewActivity('');if(value==='Sleep'&&!habit){setDuration('480');setStart(wheelTime(1200));setEnd(wheelTime(1380));}}
+ function addActivity(){
+  const value=newActivity.trim();if(!value)return;
+  const existing=known.find(v=>v.toLowerCase()===value.toLowerCase());
+  if(!existing)setAdded(old=>[...old,value]);
+  choose(existing??value);
+ }
  async function save(){
   if(busy)return;setBusy(true);setError('');
   try{const draft:HabitDraft={name,activity,rule,targetMinutes:rule==='duration'?Number(duration):60,windowStart:minuteOf(start),windowEnd:minuteOf(end)};await saveHabit(validateHabit(draft),habit?.id);await refresh();onClose();}
@@ -29,13 +34,14 @@ function HabitForm({habit,onClose}:{habit:Habit|null;onClose:()=>void}){
  return <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
   <View style={styles.row}><Txt style={styles.title}>{habit?'Edit habit':'Create habit'}</Txt><Pressable accessibilityLabel="Close habit editor" onPress={onClose} style={{padding:10}}><Icon name="close"/></Pressable></View>
   <Panel><Txt muted>Habit name</Txt><TextInput value={name} onChangeText={setName} accessibilityLabel="Habit name" placeholder="e.g. Study every day" placeholderTextColor={C.muted} maxLength={80} style={styles.field}/>
-  <Txt muted>Activity to track</Txt><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{known.map(v=><Pressable key={v} onPress={()=>choose(v)} style={{padding:10,borderWidth:1,borderRadius:10,borderColor:!custom&&v===activity?C.red:C.line,backgroundColor:!custom&&v===activity?C.soft:C.bg}}><Txt>{v}</Txt></Pressable>)}<Pressable onPress={()=>{setCustom(true);setActivity('');}} style={{padding:10,borderWidth:1,borderRadius:10,borderColor:custom?C.red:C.line,backgroundColor:custom?C.soft:C.bg}}><Txt>Custom</Txt></Pressable></View>
-  {custom&&<TextInput accessibilityLabel="Custom activity" value={activity} onChangeText={setActivity} placeholder="e.g. Guitar practice" placeholderTextColor={C.muted} style={styles.field} maxLength={60}/>}
+  <View style={styles.row}><Txt muted>Activity to track</Txt><Pressable accessibilityRole="button" accessibilityLabel="Add new activity" accessibilityState={{expanded:adding}} onPress={()=>{setAdding(v=>!v);setNewActivity('');}} style={{width:40,height:40,borderRadius:11,backgroundColor:C.soft,borderColor:C.red,borderWidth:1,alignItems:'center',justifyContent:'center'}}><Icon name={adding?'close':'add'} size={24} color={C.red}/></Pressable></View>
+  {adding&&<View style={{gap:8}}><TextInput accessibilityLabel="New activity name" value={newActivity} onChangeText={setNewActivity} placeholder="e.g. Guitar practice" placeholderTextColor={C.muted} style={styles.field} maxLength={60} autoFocus returnKeyType="done" onSubmitEditing={addActivity}/><Action secondary icon="add" label="Add activity" disabled={!newActivity.trim()} onPress={addActivity}/></View>}
+  <View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{known.map(v=><Pressable key={v} accessibilityRole="button" accessibilityState={{selected:v.toLowerCase()===activity.toLowerCase()}} onPress={()=>choose(v)} style={{padding:10,borderWidth:1,borderRadius:10,borderColor:v.toLowerCase()===activity.toLowerCase()?C.red:C.line,backgroundColor:v.toLowerCase()===activity.toLowerCase()?C.soft:C.bg}}><Txt>{v}</Txt></Pressable>)}</View>
   <Txt muted>Completion rule</Txt>{rules.map(r=><Pressable key={r.value} accessibilityRole="radio" accessibilityState={{checked:r.value===rule}} onPress={()=>setRule(r.value)} style={[styles.row,{padding:10,borderWidth:1,borderColor:r.value===rule?C.red:C.line,borderRadius:10}]}><Txt style={{flex:1}}>{r.label}</Txt><Icon name={r.value===rule?'radio-button-on':'radio-button-off'} color={r.value===rule?C.red:C.muted}/></Pressable>)}
   {rule==='duration'&&<><Txt muted>Daily target (minutes)</Txt><TextInput accessibilityLabel="Daily target minutes" value={duration} onChangeText={setDuration} keyboardType="number-pad" style={styles.field}/><View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{[30,60,120,480].map(m=><Pressable key={m} onPress={()=>setDuration(String(m))} style={{padding:10,borderRadius:9,backgroundColor:duration===String(m)?C.soft:C.bg,borderWidth:1,borderColor:duration===String(m)?C.red:C.line}}><Txt>{m<60?m+'m':m/60+'h'}</Txt></Pressable>)}</View></>}
   {rule==='time'&&<><Txt muted>Count only an activity that begins within this window.</Txt><View style={{flexDirection:'row',gap:8}}><TimeWheel key="start" label="From" value={start} onChange={setStart}/><TimeWheel key="end" label="Until" value={end} onChange={setEnd}/></View></>}
   <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Icon name="calendar-outline" color={C.red}/><Txt>Repeats every day</Txt></View>
-  <View style={{backgroundColor:'#253b32',borderRadius:12,padding:12,flexDirection:'row',gap:8}}><Icon name="sparkles-outline" color="#75c6a4"/><View style={{flex:1,gap:4}}><Txt style={{fontWeight:'700'}}>Automatic tracking</Txt><Txt muted>Chronos checks logged activities and ticks off your habit when its rule is met.</Txt></View></View><ErrorText error={error}/><Action label={busy?'Saving…':habit?'Save habit':'Create habit'} disabled={busy||!name.trim()||!activity.trim()} onPress={()=>void save()}/>
+  <View style={{backgroundColor:'#253b32',borderRadius:12,padding:12,flexDirection:'row',gap:8}}><Icon name="sparkles-outline" color="#75c6a4"/><View style={{flex:1,gap:4}}><Txt style={{fontWeight:'700'}}>Automatic tracking</Txt><Txt muted>Chronos checks logged activities and ticks off your habit when its rule is met.</Txt></View></View><ErrorText error={error}/><Action label={busy?'Saving…':habit?'Save habit':'Create habit'} disabled={busy||adding||!name.trim()||!activity.trim()} onPress={()=>void save()}/>
   </Panel></ScrollView></KeyboardAvoidingView>;
 }
 export default function Habits(){
