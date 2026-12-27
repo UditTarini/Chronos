@@ -1,5 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 import { retentionCutoff, dateKey, validateDraft, type Activity, type Category, type Draft } from './domain';
+import { validateHabit,type Habit,type HabitDraft } from './habits';
+import { decodeTimer,type PomodoroState } from './pomodoro';
 import { subcategoryFor } from './subcategories';
 import { resolveSmallOverlap } from './entryUX';
 import { normalize } from './classifier';
@@ -18,6 +20,7 @@ async function initialize() {
    const old=await db.getAllAsync<{id:string;title:string}>('SELECT id,title FROM activities WHERE subcategory IS NULL');
    for(const a of old)await db.runAsync('UPDATE activities SET subcategory=? WHERE id=?',subcategoryFor(a.title),a.id);
    await db.execAsync('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
+   await db.execAsync("CREATE TABLE IF NOT EXISTS habits(id TEXT PRIMARY KEY,name TEXT NOT NULL,activity TEXT NOT NULL,rule TEXT NOT NULL,targetMinutes INTEGER NOT NULL,windowStart INTEGER NOT NULL,windowEnd INTEGER NOT NULL,createdDate TEXT NOT NULL)");
    await initializeCategories(db);
   });
   return db;
@@ -36,7 +39,8 @@ export async function readAll() {
  const categories=await db.getAllAsync<Category>('SELECT * FROM categories ORDER BY rowid');
  const prefs=await db.getAllAsync<{phrase:string;categoryId:string}>('SELECT phrase,categoryId FROM preferences WHERE updatedAt >= ?',retentionCutoff());
  const home=await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='home_subcategories'");
- return {activities,categories,showHomeSubcategories:home?.value==='1',preferences:Object.fromEntries(prefs.map(p=>[p.phrase,p.categoryId])) as Record<string,string>};
+ const habits=await db.getAllAsync<Habit>('SELECT * FROM habits ORDER BY createdDate,rowid');
+ return {activities,categories,habits,showHomeSubcategories:home?.value==='1',preferences:Object.fromEntries(prefs.map(p=>[p.phrase,p.categoryId])) as Record<string,string>};
 }
 export async function saveDrafts(drafts: Draft[], learned: Draft[]=[]){
  const db=await database();
@@ -73,3 +77,12 @@ export async function removeCategory(id:string,replacementId:string|null){
 }
 
 export async function setHomeSubcategories(value:boolean){const db=await database();await db.runAsync("INSERT OR REPLACE INTO app_settings(key,value) VALUES('home_subcategories',?)",value?'1':'0');}
+
+export async function saveHabit(draft:HabitDraft,id?:string){
+ const h=validateHabit(draft),db=await database();
+ if(id)await db.runAsync('UPDATE habits SET name=?,activity=?,rule=?,targetMinutes=?,windowStart=?,windowEnd=? WHERE id=?',h.name,h.activity,h.rule,h.targetMinutes,h.windowStart,h.windowEnd,id);
+ else await db.runAsync('INSERT INTO habits(id,name,activity,rule,targetMinutes,windowStart,windowEnd,createdDate) VALUES(?,?,?,?,?,?,?,?)',uid(),h.name,h.activity,h.rule,h.targetMinutes,h.windowStart,h.windowEnd,dateKey());
+}
+export async function deleteHabit(id:string){const db=await database();await db.runAsync('DELETE FROM habits WHERE id=?',id);}
+export async function readPomodoro(){const db=await database();const row=await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='pomodoro'");return decodeTimer(row?.value);}
+export async function savePomodoro(s:PomodoroState){const db=await database();await db.runAsync("INSERT OR REPLACE INTO app_settings(key,value) VALUES('pomodoro',?)",JSON.stringify(s));}

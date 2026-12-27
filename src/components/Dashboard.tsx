@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useStore } from '../core/store';
 import { dateKey, fromKey, shiftDay, weekStart, periodDates, retentionCutoff, totals, fmtDuration, clock, type Activity, type Category, type Period } from '../core/domain';
 import { latestFirst,timelineSlot } from '../core/entryUX';
+import { HabitOverview } from './HabitOverview';
 import { SlidingTabs } from './SlidingTabs';
 import { subcategoryTotals,subcategoryFor } from '../core/subcategories';
 import { SwipePanel } from './SwipePanel';
@@ -54,6 +55,7 @@ export default function Dashboard({report=false}:{report?:boolean}){
  {!report&&showHomeSubcategories?<><SlidingTabs values={summaryTabs} value={summaryTab} onChange={setSummaryTab}/><SwipePanel values={summaryTabs} value={summaryTab} onChange={setSummaryTab}>{summaryTab==='Categories'?summary:<SubcategorySummary items={items} categories={categories}/>}</SwipePanel></>:<SwipePanel values={periods} value={period} onChange={setPeriod}>{summary}</SwipePanel>}
  {period!=='Day'&&<SwipePanel values={periods} value={period} onChange={setPeriod}><ReportChart dates={dates} items={items} categories={categories} period={period}/></SwipePanel>}
  {report&&<SubcategorySummary items={items} categories={categories}/>}
+ {!report&&period==='Day'&&<HabitOverview/>}
  {period==='Day'&&<><SlidingTabs values={dayTabs} value={dayTab} onChange={setDayTab}/><SwipePanel values={dayTabs} value={dayTab} onChange={setDayTab}>{dayTab==='Activities'?<ActivityList items={items} categories={categories}/>:<Timeline items={items} categories={categories} date={date}/>}</SwipePanel></>}
  </>}
  </ScrollView>;

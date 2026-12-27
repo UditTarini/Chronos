@@ -1,5 +1,6 @@
 import type { Activity, Category } from './domain.ts';
 const rules:[string,RegExp][]=[
+ ['Swimming',/\b(swim\w*|swam|swum)\b/i],['Meditation',/\b(meditat\w*|mindfulness)\b/i],
  ['Sleep',/\b(sleep|slept|nap|napping|bedtime)\b/i],['Cooking',/\b(cook\w*|meal prep|prepar\w* (?:food|dinner|lunch|breakfast))\b/i],
  ['Walking',/\b(walk\w*|stroll\w*)\b/i],['Studying',/\b(stud\w*|learn\w*|revision|revising|homework)\b/i],
  ['Coding',/\b(cod\w*|programming|software development|debug\w*)\b/i],['Exercise',/\b(exercis\w*|excercis\w*|gym|workout|running|jogging|cycling|yoga)\b/i],
