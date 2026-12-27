@@ -1,14 +1,16 @@
 import { useEffect,useMemo,useRef,useState,type SetStateAction } from 'react';
-import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet,Image } from 'react-native';
+import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet,Image,Alert } from 'react-native';
 import { router,useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExpoSpeechRecognitionModule,useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { useStore } from '../core/store';
 import { saveDrafts } from '../core/db';
 import { selectEnglishLocale,isLanguageError } from '../core/speech';
-import { fmtDuration,dateKey,fromKey,type Draft } from '../core/domain';
+import { fmtDuration,dateKey,fromKey,clock,type Draft } from '../core/domain';
 import { classify,normalize } from '../core/classifier';
-import { extractActivities } from '../core/extraction';
+import { appendTranscript,clarificationContext } from '../core/entryUX';
+import { SwipePanel } from '../components/SwipePanel';
+import { ClarificationRequiredError,extractActivities } from '../core/extraction';
 import { getGroqKey } from '../core/groqKey';
 import { elapsedMinutes,manualDrafts,manualTimeDefaults,minuteOf,wheelTime,type WheelTime } from '../core/manual';
 import { TimeWheel } from '../components/TimeWheel';
@@ -18,7 +20,7 @@ import { Action,C,ErrorText,Icon,Panel,Txt,styles,type IconName } from '../compo
 type Mode='voice'|'text'|'manual';
 const modes:{id:Mode;label:string;icon:IconName}[]=[{id:'voice',label:'Voice',icon:'mic-outline'},{id:'text',label:'Text',icon:'chatbox-outline'},{id:'manual',label:'Manual',icon:'time-outline'}];
 export default function Log(){
- const params=useLocalSearchParams<{mode?:string;widget?:string}>();
+ const params=useLocalSearchParams<{mode?:string;widget?:string;start?:string;end?:string}>();
  const {date,setDate,categories,activities,preferences,refresh,loading}=useStore();
  const day=params.widget==='1'?dateKey():date;
  const insets=useSafeAreaInsets();
@@ -26,10 +28,12 @@ export default function Log(){
  const [cloudEnabled,setCloudEnabled]=useState(false);
  useEffect(()=>{let active=true;void getGroqKey().then(k=>{if(active)setCloudEnabled(Boolean(k));}).catch(()=>{});return()=>{active=false;};},[]);
  const [text,setText]=useState(''),[error,setError]=useState(''),[recording,setRecording]=useState(false),[stopping,setStopping]=useState(false);
+ const [questions,setQuestions]=useState<string[]>([]);
+ const question=questions[questions.length-1];
  const [pending,setPending]=useState<Draft[]>([]),[learnedIds,setLearnedIds]=useState<number[]>([]),[busy,setBusy]=useState(false);
  const [starting,setStarting]=useState(false),[downloading,setDownloading]=useState(false),[missingLocale,setMissingLocale]=useState<string|null>(null),[downloadStatus,setDownloadStatus]=useState('');
  const [seconds,setSeconds]=useState(0),[volume,setVolume]=useState(0);
- const [manualTimes,setManualTimes]=useState<{start:WheelTime;end:WheelTime}|null>(null);
+ const [manualTimes,setManualTimes]=useState<{start:WheelTime;end:WheelTime}|null>(()=>{const start=Number(params.start),end=Number(params.end);return params.start!==undefined&&params.end!==undefined&&[start,end].every(m=>Number.isInteger(m)&&m>=0&&m<1440)?{start:wheelTime(start),end:wheelTime(end)}:null;});
  const preset=useMemo(()=>mode==='manual'?manualTimeDefaults(activities,day):{start:0,end:0,dayComplete:false},[activities,day,mode]); // Recalculate on opening Manual.
  const initialTimes=useMemo(()=>({start:wheelTime(preset.start),end:wheelTime(preset.end)}),[preset]);
  const {start:startTime,end:endTime}=manualTimes??initialTimes;
@@ -37,7 +41,7 @@ export default function Log(){
  const setEndTime=(action:SetStateAction<WheelTime>)=>setManualTimes(prev=>{const times=prev??initialTimes;return {...times,end:typeof action==='function'?action(times.end):action};});
  const [activity,setActivity]=useState(''),[categoryId,setCategoryId]=useState<string|null>(null),[categoryOpen,setCategoryOpen]=useState(false);
  const submitting=useRef(false),voiceActive=useRef(false),voiceLocale=useRef('en-US'),requestId=useRef(0);
- const stopRequested=useRef(false),finalText=useRef(''),interimText=useRef(''),transcript=useRef(''),startedAt=useRef(0),stopTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const stopRequested=useRef(false),baseText=useRef(''),finalText=useRef(''),interimText=useRef(''),transcript=useRef(''),startedAt=useRef(0),stopTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const canDownload=Platform.OS==='android'&&Number(Platform.Version)>=33;
  const minutes=elapsedMinutes(minuteOf(startTime),minuteOf(endTime));
  const selectedCategory=categories.find(c=>c.id===categoryId);
@@ -50,7 +54,7 @@ export default function Log(){
  const close=()=>{cancelVoice();if(router.canGoBack())router.back();else router.replace('/');};
  async function commit(items:Draft[],learned:Draft[]=[]){
   if(submitting.current)return;submitting.current=true;setBusy(true);setError('');
-  try{await saveDrafts(items,learned);await refresh();setDate(day);router.dismissTo('/');}
+  try{const adjusted=await saveDrafts(items,learned);await refresh();setDate(day);router.dismissTo('/');if(adjusted.length)Alert.alert('Time adjusted',adjusted.map(a=>a.title+': '+clock(a.startMinute!)+' – '+clock(a.startMinute!+a.minutes)).join('\n'));}
   catch(e){setError(e instanceof Error?e.message:String(e));}
   finally{submitting.current=false;setBusy(false);}
  }
@@ -65,10 +69,10 @@ export default function Log(){
   setError('');setBusy(true);submitting.current=true;
   const request=requestId.current;
   try{
-   const items=await extractActivities(value,day,categories,preferences,await getGroqKey());
+   const items=await extractActivities(clarificationContext(value,questions),day,categories,preferences,await getGroqKey());
    if(request!==requestId.current)return;
-   submitting.current=false;await accept(items);
-  }catch(e){if(request===requestId.current)setError(e instanceof Error?e.message:String(e));}
+   submitting.current=false;setQuestions([]);await accept(items);
+  }catch(e){if(request===requestId.current){if(e instanceof ClarificationRequiredError)setQuestions(prev=>prev[prev.length-1]===e.message?prev:[...prev,e.message]);else setError(e instanceof Error?e.message:String(e));}}
   finally{submitting.current=false;if(request===requestId.current)setBusy(false);}
  }
  async function submitManual(){
@@ -112,7 +116,7 @@ export default function Log(){
    const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
    if(request!==requestId.current)return;
    if(!permission.granted){setError('Microphone permission was denied. You can still enter text.');return;}
-   finalText.current='';interimText.current='';transcript.current='';setText('');setSeconds(0);
+   baseText.current=text;finalText.current='';interimText.current='';transcript.current=text;setSeconds(0);
    stopRequested.current=false;voiceActive.current=true;startedAt.current=Date.now();
    ExpoSpeechRecognitionModule.start({lang:voiceLocale.current,interimResults:true,continuous:Platform.OS!=='android'||Number(Platform.Version)>=33,requiresOnDeviceRecognition:true,volumeChangeEventOptions:{enabled:true,intervalMillis:120}});
   }catch(e){voiceActive.current=false;setError('Could not start offline speech recognition. '+String(e));}
@@ -133,7 +137,7 @@ export default function Log(){
   if(!voiceActive.current)return;
   clearStopTimer();voiceActive.current=false;setRecording(false);setStopping(false);setVolume(0);
   const shouldSubmit=stopRequested.current;stopRequested.current=false;
-  if(shouldSubmit){if(transcript.current.trim())void submit(transcript.current);else setError('No speech detected. Try again or enter text.');}
+  if(shouldSubmit){if((interimText.current||finalText.current).trim())void submit(transcript.current);else setError('No new speech detected. Your existing text is unchanged.');}
  }
  function stop(){
   if(!voiceActive.current||stopRequested.current)return;
@@ -146,7 +150,7 @@ export default function Log(){
  useSpeechRecognitionEvent('end',finishVoice);
  useSpeechRecognitionEvent('error',e=>{
   if(!voiceActive.current)return;
-  if(stopRequested.current&&transcript.current.trim()){finishVoice();return;}
+  if(stopRequested.current&&(interimText.current||finalText.current).trim()){finishVoice();return;}
   clearStopTimer();voiceActive.current=false;stopRequested.current=false;setRecording(false);setStopping(false);setVolume(0);
   if(isLanguageError(e.error,e.message)){if(canDownload)setMissingLocale(voiceLocale.current);setError(canDownload?'The English offline speech model is missing or unavailable. Download it and try again.':'Install an English offline speech model in Android settings, or enter text manually.');}
   else setError(e.message||'Speech recognition ended. Try again or enter text.');
@@ -159,7 +163,7 @@ export default function Log(){
   const combined=!prefix||piece.toLowerCase().startsWith(prefix.toLowerCase())?piece:prefix+' '+piece;
   if(e.isFinal){finalText.current=combined;interimText.current='';}
   else interimText.current=combined;
-  transcript.current=interimText.current||finalText.current;setText(transcript.current);
+  transcript.current=appendTranscript(baseText.current,interimText.current||finalText.current);setText(transcript.current);
  });
  useEffect(()=>{if(!recording)return;const timer=setInterval(()=>setSeconds(Math.floor((Date.now()-startedAt.current)/1000)),250);return()=>clearInterval(timer);},[recording]);
  useEffect(()=>()=>{requestId.current++;voiceActive.current=false;clearStopTimer();try{ExpoSpeechRecognitionModule.abort();}catch{}},[]);
@@ -171,8 +175,10 @@ export default function Log(){
   <View style={styles.row}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><Image source={require('../../assets/brand.png')} style={{width:30,height:30,borderRadius:7}}/><Txt style={{fontSize:20,fontWeight:'700',letterSpacing:-.7}}>chronos</Txt></View>
    <Pressable accessibilityLabel="Close" onPress={close} disabled={busy} style={{padding:11}}><Icon name="close" color={C.ink}/></Pressable></View>
   <View style={styles.row}><Txt style={styles.title}>Log time</Txt><Txt muted style={{fontSize:12}}>{day===dateKey()?'Today, ':''}{fromKey(day).toLocaleDateString('en',{day:'numeric',month:'short'})}</Txt></View>
+  <SwipePanel values={['voice','text','manual'] as const} value={mode} onChange={changeMode} disabled={busy||recording||starting||stopping||pending.length>0}>
   <View style={s.tabs}>{modes.map(m=><Pressable key={m.id} accessibilityRole="tab" accessibilityState={{selected:mode===m.id}} disabled={busy} onPress={()=>changeMode(m.id)} style={[s.tab,mode===m.id&&s.tabActive]}><Icon name={m.icon} size={16} color={mode===m.id?'#ff8795':C.muted}/><Txt style={{fontSize:13,fontWeight:'600',color:mode===m.id?'#ff8795':C.muted}}>{m.label}</Txt></Pressable>)}</View>
   <ErrorText error={error}/>
+  {!!question&&mode!=='manual'&&!pending.length&&<Panel><Txt style={styles.heading}>AI needs clarification</Txt><Txt>{question}</Txt><Txt muted>Record your answer or edit the existing text. Your previous input stays here.</Txt></Panel>}
   {pending.length>0?<Panel><Txt style={styles.heading}>Choose categories</Txt><Txt muted>Chronos will remember your selection for matching activities.</Txt>
    {pending.map((a,i)=><View key={i} style={{gap:8}}><Txt style={{fontWeight:'600'}}>{a.title} · {fmtDuration(a.minutes)}</Txt>{learnedIds.includes(i)?<View style={s.chips}>{categories.map(c=><Pressable key={c.id} onPress={()=>setPending(p=>p.map((x,j)=>j===i?{...x,categoryId:c.id}:x))} style={[s.chip,{backgroundColor:a.categoryId===c.id?c.color+'40':C.bg,borderColor:a.categoryId===c.id?c.color:C.line}]}><Txt style={{color:c.color,fontSize:13}}>{c.name}</Txt></Pressable>)}</View>:<Txt muted>{categories.find(c=>c.id===a.categoryId)?.name}</Txt>}</View>)}
    <Action label="Save activities" disabled={busy||pending.some(x=>!x.categoryId)} onPress={()=>void commit(pending,pending.filter((_,i)=>learnedIds.includes(i)))}/><Action secondary label="Back to entry" onPress={()=>setPending([])}/>
@@ -182,7 +188,7 @@ export default function Log(){
    {(recording||stopping)&&<Action icon="stop-circle-outline" label={stopping?'Finishing…':'Stop recording'} disabled={stopping||busy} onPress={stop}/>}
    {missingLocale&&canDownload&&<Action secondary icon="download-outline" label={downloading?'Downloading English…':'Download English model'} disabled={downloading||starting||recording} onPress={()=>void downloadModel()}/>}
    {downloadStatus&&<Txt muted>{downloadStatus}</Txt>}
-   {!!text&&<><Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" value={text} editable={!recording&&!busy} onChangeText={setText} multiline style={[s.field,{minHeight:82,textAlignVertical:'top'}]}/>{!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}</>}
+   {!!text&&<><Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" value={text} editable={!recording&&!starting&&!stopping&&!busy} onChangeText={setText} multiline style={[s.field,{minHeight:82,textAlignVertical:'top'}]}/>{!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}</>}
    <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('text')}><Txt muted>Enter manually instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
   </>:mode==='text'?<>
    <Txt style={styles.label}>Describe your activities</Txt>
@@ -199,6 +205,7 @@ export default function Log(){
    {categoryOpen&&<Panel>{[{id:null,name:'Auto categorize',color:C.muted},...categories].map(c=><Pressable key={c.id??'auto'} style={s.categoryOption} onPress={()=>{setCategoryId(c.id);setCategoryOpen(false);}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:c.color}}/><Txt style={{flex:1}}>{c.name}</Txt>{categoryId===c.id&&<Icon name="checkmark" color={C.red}/>}</Pressable>)}</Panel>}
    <Action icon="checkmark" label={busy?'Saving…':'Save activity'} disabled={busy||loading||!activity.trim()||minutes===0} onPress={()=>void submitManual()}/>
   </>}
+ </SwipePanel>
  </ScrollView>;
 }
 const s=StyleSheet.create({

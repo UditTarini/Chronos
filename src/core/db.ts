@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { retentionCutoff, dateKey, validateDraft, type Activity, type Category, type Draft } from './domain';
+import { resolveSmallOverlap } from './entryUX';
 import { normalize } from './classifier';
 import { initializeCategories, deleteCategoryInTransaction } from './categoryStorage';
 let connection: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -30,14 +31,16 @@ export async function readAll() {
 }
 export async function saveDrafts(drafts: Draft[], learned: Draft[]=[]){
  const db=await database();
+ const adjusted:Activity[]=[];
  await db.withExclusiveTransactionAsync(async txn=>{
   const existing=await txn.getAllAsync<Activity>('SELECT * FROM activities');
   const cats=await txn.getAllAsync<Category>('SELECT * FROM categories');
   const records:Activity[]=[];
-  for(const d of drafts){if(!d.categoryId||!cats.some(c=>c.id===d.categoryId))throw new Error('Select a valid category.');validateDraft(d,[...existing,...records]);records.push({...d,categoryId:d.categoryId,id:uid(),createdAt:Date.now()+records.length});}
+  for(const d of drafts){if(!d.categoryId||!cats.some(c=>c.id===d.categoryId))throw new Error('Select a valid category.');const resolved=resolveSmallOverlap(d,[...existing,...records]);validateDraft(resolved,[...existing,...records]);const record={...resolved,categoryId:d.categoryId,id:uid(),createdAt:Date.now()+records.length};records.push(record);if(resolved!==d)adjusted.push(record);}
   for(const a of records)await txn.runAsync('INSERT INTO activities VALUES(?,?,?,?,?,?,?)',a.id,a.title.trim(),a.minutes,a.categoryId,a.date,a.startMinute,a.createdAt);
   for(const d of learned)if(d.categoryId)await txn.runAsync('INSERT OR REPLACE INTO preferences VALUES(?,?,?)',normalize(d.title),d.categoryId,dateKey());
  });
+ return adjusted;
 }
 export async function updateActivity(id:string,d:Draft){
  const db=await database();
