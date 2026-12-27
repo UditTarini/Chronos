@@ -1,13 +1,15 @@
 import { createContext,useContext,useEffect,useState,useCallback,type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { dateKey, type Activity, type Category } from './domain';
+import { showLiveNotification,hideLiveNotification } from './liveNotification';
+import type { LiveSession } from './liveLog';
 import type { Habit } from './habits';
 import { cleanup,readAll } from './db';
 import { scheduleCleanup } from './background';
-type State={activities:Activity[];categories:Category[];habits:Habit[];preferences:Record<string,string>;showHomeSubcategories:boolean;date:string;setDate:(v:string)=>void;refresh:()=>Promise<void>;loading:boolean;error:string;cleanupWarning:string};
+type State={activities:Activity[];categories:Category[];habits:Habit[];liveSession:LiveSession|null;preferences:Record<string,string>;showHomeSubcategories:boolean;date:string;setDate:(v:string)=>void;refresh:()=>Promise<void>;loading:boolean;error:string;cleanupWarning:string};
 const Context=createContext<State|null>(null);
 export function StoreProvider({children}:{children:ReactNode}){
- const [data,setData]=useState<{activities:Activity[];categories:Category[];habits:Habit[];preferences:Record<string,string>;showHomeSubcategories:boolean}>({activities:[],categories:[],habits:[],preferences:{},showHomeSubcategories:false});
+ const [data,setData]=useState<{activities:Activity[];categories:Category[];habits:Habit[];liveSession:LiveSession|null;preferences:Record<string,string>;showHomeSubcategories:boolean}>({activities:[],categories:[],habits:[],liveSession:null,preferences:{},showHomeSubcategories:false});
  const [date,setDate]=useState(dateKey()),[loading,setLoading]=useState(true),[error,setError]=useState(''),[cleanupWarning,setCleanupWarning]=useState('');
  const refresh=useCallback(async()=>{setData(await readAll());setError('');},[]);
  useEffect(()=>{
@@ -18,6 +20,7 @@ export function StoreProvider({children}:{children:ReactNode}){
   const sub=AppState.addEventListener('change',s=>{if(s==='active')void cleanup().then(refresh).catch(e=>setError(String(e)));});
   return()=>{active=false;sub.remove();};
  },[refresh]);
+ useEffect(()=>{if(loading)return;if(data.liveSession?.stoppedAt===null)void showLiveNotification(data.liveSession);else void hideLiveNotification();},[loading,data.liveSession]);
  return <Context.Provider value={{...data,date,setDate,refresh,loading,error,cleanupWarning}}>{children}</Context.Provider>;
 }
 export function useStore(){const value=useContext(Context);if(!value)throw new Error('Missing store');return value;}

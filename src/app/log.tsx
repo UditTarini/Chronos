@@ -186,6 +186,7 @@ export default function Log(){
    <Pressable accessibilityLabel="Close" onPress={close} disabled={busy} style={{padding:11}}><Icon name="close" color={C.ink}/></Pressable></View>
   <View style={styles.row}><Txt style={styles.title}>Log time</Txt><Txt muted style={{fontSize:12}}>{day===dateKey()?'Today, ':''}{fromKey(day).toLocaleDateString('en',{day:'numeric',month:'short'})}</Txt></View>
   <SlidingTabs values={modeValues} value={mode} onChange={changeMode} labels={modeLabels} icons={modeIcons} disabled={busy}/>
+  <Action secondary icon="stopwatch-outline" label="Live Log" disabled={busy||recording||starting||stopping||pending.length>0} onPress={()=>{cancelVoice();router.dismissTo('/live-log');}}/>
   <SwipePanel values={modeValues} value={mode} onChange={changeMode} disabled={busy||recording||starting||stopping||pending.length>0}>
   <ErrorText error={error}/>
   {!!question&&mode!=='manual'&&!pending.length&&<Panel><Txt style={styles.heading}>AI needs clarification</Txt><Txt>{question}</Txt><Txt muted>Record your answer or edit the existing text. Your previous input stays here.</Txt></Panel>}

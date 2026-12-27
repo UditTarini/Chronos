@@ -215,6 +215,41 @@ def main():
     check('05:00')
     shot('12-pomodoro-break')
     print('PASS: Pomodoro focus, pause and break tabs',flush=True)
+    # Fresh emulator-only data avoids an overlap with the earlier fixed-time fixtures.
+    adb('shell','pm','clear',PKG)
+    adb('shell','pm','grant',PKG,'android.permission.POST_NOTIFICATIONS')
+    start()
+    check('Total time logged')
+    link('live-log')
+    check('Track an activity as it happens.')
+    tap('Activity name',klass='android.widget.EditText',exact=True)
+    adb('shell','input','text','Cooking')
+    adb('shell','input','keyevent','4')
+    tap('Personal',exact=True)
+    scroll_to('Start tracking')
+    tap('Start tracking',exact=True)
+    check('Recording activity')
+    def elapsed_seconds():
+        for n in snapshot():
+            m=re.fullmatch(r'(\d+):(\d{2}):(\d{2})',n.get('text',''))
+            if m:
+                h,minute,sec=map(int,m.groups())
+                return h*3600+minute*60+sec
+        raise AssertionError('Live Log elapsed time not visible')
+    before=elapsed_seconds()
+    adb('shell','input','keyevent','3')
+    time.sleep(3)
+    adb('shell','am','force-stop',PKG)
+    link('live-log')
+    check('Recording activity')
+    assert elapsed_seconds()>=before+3,'Live Log forgot elapsed time in background'
+    shot('13-live-log-restored')
+    scroll_to('Stop & Log')
+    tap('Stop & Log',exact=True)
+    check('Activity logged')
+    check('Cooking')
+    shot('14-live-log-saved')
+    print('PASS: Live Log persists background elapsed time and saves the activity after restart',flush=True)
 if __name__=='__main__':
     try:
         main()

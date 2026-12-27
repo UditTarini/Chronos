@@ -2,7 +2,7 @@
   "expo": {
     "name": "Chronos",
     "slug": "chronos",
-    "version": "1.0.9",
+    "version": "1.0.10",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -17,7 +17,7 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.chronos.timetracker",
       "allowBackup": false,
-      "versionCode": 10,
+      "versionCode": 11,
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
@@ -34,8 +34,8 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#0c0c0f",
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 200,
+          "image": "./assets/icon.png",
+          "imageWidth": 206,
           "resizeMode": "contain"
         }
       ]

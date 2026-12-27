@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { retentionCutoff, dateKey, validateDraft, type Activity, type Category, type Draft } from './domain';
+import { decodeLiveSession,makeLiveSession,stopLiveSession,liveDrafts,type LiveSession } from './liveLog';
 import { validateHabit,type Habit,type HabitDraft } from './habits';
 import { decodeTimer,type PomodoroState } from './pomodoro';
 import { subcategoryFor } from './subcategories';
@@ -40,7 +41,8 @@ export async function readAll() {
  const prefs=await db.getAllAsync<{phrase:string;categoryId:string}>('SELECT phrase,categoryId FROM preferences WHERE updatedAt >= ?',retentionCutoff());
  const home=await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='home_subcategories'");
  const habits=await db.getAllAsync<Habit>('SELECT * FROM habits ORDER BY createdDate,rowid');
- return {activities,categories,habits,showHomeSubcategories:home?.value==='1',preferences:Object.fromEntries(prefs.map(p=>[p.phrase,p.categoryId])) as Record<string,string>};
+ const live=await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='live_log'");
+ return {activities,categories,habits,liveSession:decodeLiveSession(live?.value),showHomeSubcategories:home?.value==='1',preferences:Object.fromEntries(prefs.map(p=>[p.phrase,p.categoryId])) as Record<string,string>};
 }
 export async function saveDrafts(drafts: Draft[], learned: Draft[]=[]){
  const db=await database();
@@ -86,3 +88,49 @@ export async function saveHabit(draft:HabitDraft,id?:string){
 export async function deleteHabit(id:string){const db=await database();await db.runAsync('DELETE FROM habits WHERE id=?',id);}
 export async function readPomodoro(){const db=await database();const row=await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='pomodoro'");return decodeTimer(row?.value);}
 export async function savePomodoro(s:PomodoroState){const db=await database();await db.runAsync("INSERT OR REPLACE INTO app_settings(key,value) VALUES('pomodoro',?)",JSON.stringify(s));}
+
+export async function beginLiveLog(title:string,categoryId:string|null){
+ const db=await database(),session=makeLiveSession(uid(),title,categoryId);
+ await db.withExclusiveTransactionAsync(async txn=>{
+  const current=await txn.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='live_log'");
+  if(decodeLiveSession(current?.value))throw new Error('Finish or discard the existing Live Log session first.');
+  await txn.runAsync("INSERT OR REPLACE INTO app_settings(key,value) VALUES('live_log',?)",JSON.stringify(session));
+ });
+ return session;
+}
+export async function freezeLiveLog(id:string,now=Date.now()):Promise<LiveSession>{
+ const db=await database();let result:LiveSession|null=null;
+ await db.withExclusiveTransactionAsync(async txn=>{
+  const current=await txn.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='live_log'");
+  const session=decodeLiveSession(current?.value);
+  if(!session||session.id!==id)throw new Error('This Live Log session is no longer active.');
+  result=stopLiveSession(session,now);
+  await txn.runAsync("UPDATE app_settings SET value=? WHERE key='live_log'",JSON.stringify(result));
+ });
+ return result!;
+}
+export async function discardLiveLog(id:string){
+ const db=await database();await db.withExclusiveTransactionAsync(async txn=>{
+  const current=await txn.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='live_log'");
+  if(decodeLiveSession(current?.value)?.id===id)await txn.runAsync("DELETE FROM app_settings WHERE key='live_log'");
+ });
+}
+/** Insert activity rows and clear the frozen session in one transaction. Retries cannot double-log. */
+export async function finishLiveLog(id:string,categoryId:string,subcategory:string){
+ const db=await database();const adjusted:Activity[]=[];const saved:Activity[]=[];
+ await db.withExclusiveTransactionAsync(async txn=>{
+  const current=await txn.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='live_log'");
+  const session=decodeLiveSession(current?.value);
+  if(!session||session.id!==id)throw new Error('This session has already been saved or discarded.');
+  if(!await txn.getFirstAsync('SELECT id FROM categories WHERE id=?',categoryId))throw new Error('Choose an existing category.');
+  const existing=await txn.getAllAsync<Activity>('SELECT * FROM activities');
+  for(const [i,d] of liveDrafts(session,categoryId,subcategory).entries()){
+   const resolved=resolveSmallOverlap(d,[...existing,...saved]);validateDraft(resolved,[...existing,...saved]);
+   const record:Activity={...resolved,categoryId,id:'live-'+session.id+'-'+i,createdAt:Date.now()+i};saved.push(record);if(resolved!==d)adjusted.push(record);
+  }
+  for(const a of saved)await txn.runAsync('INSERT INTO activities(id,title,minutes,categoryId,date,startMinute,createdAt,subcategory) VALUES(?,?,?,?,?,?,?,?)',a.id,a.title,a.minutes,a.categoryId,a.date,a.startMinute,a.createdAt,a.subcategory??subcategoryFor(a.title));
+  await txn.runAsync('INSERT OR REPLACE INTO preferences VALUES(?,?,?)',normalize(session.title),categoryId,dateKey());
+  await txn.runAsync("DELETE FROM app_settings WHERE key='live_log'");
+ });
+ return {saved,adjusted};
+}
