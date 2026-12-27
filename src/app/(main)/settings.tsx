@@ -3,6 +3,7 @@ import { Alert, ScrollView, View, TextInput, Pressable } from 'react-native';
 import { useStore } from '../../core/store';
 import { PALETTE, type Category } from '../../core/domain';
 import { addCategory, renameCategory, removeCategory } from '../../core/db';
+import { GroqSettings } from '../../components/GroqSettings';
 import { DayHeader } from '../../components/Dashboard';
 import { Action, C, ErrorText, Icon, Panel, Txt, styles } from '../../components/ui';
 
@@ -51,6 +52,7 @@ export default function Settings(){
    </>}
    <ErrorText error={error}/>
   </Panel>
+  <GroqSettings/>
   <Panel><Txt style={styles.heading}>Data storage</Txt><View style={styles.row}><Txt muted>Storage</Txt><Txt>On device</Txt></View><View style={styles.row}><Txt muted>Retention</Txt><Txt>90 days</Txt></View><Txt muted style={{fontSize:12}}>Activity records expire after 90 days. Android schedules background cleanup on a best-effort basis; opening Chronos also cleans old activity records.</Txt><ErrorText error={cleanupWarning}/></Panel>
  </ScrollView>;
 }

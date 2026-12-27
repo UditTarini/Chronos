@@ -8,7 +8,8 @@ import { saveDrafts } from '../core/db';
 import { selectEnglishLocale,isLanguageError } from '../core/speech';
 import { fmtDuration,dateKey,fromKey,type Draft } from '../core/domain';
 import { classify,normalize } from '../core/classifier';
-import { cloudEnabled,extractActivities } from '../core/extraction';
+import { extractActivities } from '../core/extraction';
+import { getGroqKey } from '../core/groqKey';
 import { elapsedMinutes,manualDrafts,minuteOf,wheelTime } from '../core/manual';
 import { TimeWheel } from '../components/TimeWheel';
 import { VoiceRecorder } from '../components/VoiceRecorder';
@@ -22,6 +23,8 @@ export default function Log(){
  const day=params.widget==='1'?dateKey():date;
  const insets=useSafeAreaInsets();
  const [mode,setMode]=useState<Mode>(params.mode==='text'?'text':params.mode==='manual'?'manual':'voice');
+ const [cloudEnabled,setCloudEnabled]=useState(false);
+ useEffect(()=>{let active=true;void getGroqKey().then(k=>{if(active)setCloudEnabled(Boolean(k));}).catch(()=>{});return()=>{active=false;};},[]);
  const [text,setText]=useState(''),[error,setError]=useState(''),[recording,setRecording]=useState(false),[stopping,setStopping]=useState(false);
  const [pending,setPending]=useState<Draft[]>([]),[learnedIds,setLearnedIds]=useState<number[]>([]),[busy,setBusy]=useState(false);
  const [starting,setStarting]=useState(false),[downloading,setDownloading]=useState(false),[missingLocale,setMissingLocale]=useState<string|null>(null),[downloadStatus,setDownloadStatus]=useState('');
@@ -58,7 +61,7 @@ export default function Log(){
   setError('');setBusy(true);submitting.current=true;
   const request=requestId.current;
   try{
-   const items=await extractActivities(value,day,categories,preferences);
+   const items=await extractActivities(value,day,categories,preferences,await getGroqKey());
    if(request!==requestId.current)return;
    submitting.current=false;await accept(items);
   }catch(e){if(request===requestId.current)setError(e instanceof Error?e.message:String(e));}
@@ -66,22 +69,24 @@ export default function Log(){
  }
  async function submitManual(){
   if(busy||submitting.current)return;
+  const request=requestId.current;
+  submitting.current=true;setBusy(true);setError('');
   try{
-   // A learned category is used if available; otherwise the familiar offline
-   // categorizer is used in builds without an extraction endpoint.
    let chosen=selectedCategory?.id??categories.find(c=>c.id===preferences[normalize(activity)])?.id??null;
    const items=manualDrafts(activity,day,minuteOf(startTime),minuteOf(endTime),chosen);
    if(!chosen){
-    if(cloudEnabled){
-     setBusy(true);submitting.current=true;
-     try{const result=await extractActivities(activity+' for '+minutes+' minutes',day,categories,preferences);if(result.length===1)chosen=result[0].categoryId;}
-     catch{/* Exact times are already known; let the user choose a category. */}
-     finally{setBusy(false);submitting.current=false;}
+    const apiKey=await getGroqKey();
+    if(apiKey){
+     try{const result=await extractActivities(activity+' for '+minutes+' minutes',day,categories,preferences,apiKey);if(result.length===1)chosen=result[0].categoryId;}
+     catch{/* Exact times are already known; ask for the category instead. */}
     }else chosen=classify(activity,preferences).categoryId;
    }
+   if(request!==requestId.current)return;
    for(const item of items)item.categoryId=chosen;
+   submitting.current=false;
    await accept(items,selectedCategory?items:[]);
-  }catch(e){setError(e instanceof Error?e.message:String(e));}
+  }catch(e){if(request===requestId.current)setError(e instanceof Error?e.message:String(e));}
+  finally{submitting.current=false;if(request===requestId.current)setBusy(false);}
  }
  async function start(){
   if(starting||downloading||voiceActive.current||busy)return;
@@ -170,6 +175,7 @@ export default function Log(){
    <Action label="Save activities" disabled={busy||pending.some(x=>!x.categoryId)} onPress={()=>void commit(pending,pending.filter((_,i)=>learnedIds.includes(i)))}/><Action secondary label="Back to entry" onPress={()=>setPending([])}/>
   </Panel>:mode==='voice'?<>
    <VoiceRecorder recording={recording} starting={starting} stopping={stopping} seconds={seconds} volume={volume}/>
+   <Txt muted style={{fontSize:12,textAlign:'center'}}>{cloudEnabled?'Audio stays on device. Transcripts are processed by Groq.':'Add your Groq API key in Settings for AI extraction.'}</Txt>
    <Action icon={recording?'stop-circle-outline':'mic-outline'} label={stopping?'Finishing…':recording?'Stop recording':starting?'Checking English model…':'Start recording'} disabled={busy||loading||starting||downloading||stopping} onPress={()=>recording?stop():void start()}/>
    {missingLocale&&canDownload&&<Action secondary icon="download-outline" label={downloading?'Downloading English…':'Download English model'} disabled={downloading||starting||recording} onPress={()=>void downloadModel()}/>}
    {downloadStatus&&<Txt muted>{downloadStatus}</Txt>}
@@ -178,7 +184,7 @@ export default function Log(){
   </>:mode==='text'?<>
    <Txt style={styles.label}>Describe your activities</Txt>
    <TextInput accessibilityLabel="Describe your activities" value={text} onChangeText={setText} placeholder="E.g. I slept from 1 am to 5 am, then exercised for an hour." placeholderTextColor={C.muted} multiline style={[s.field,{minHeight:170,textAlignVertical:'top'}]}/>
-   <View style={{flexDirection:'row',gap:8,alignItems:'flex-start'}}><Icon name="sparkles-outline" color={C.red} size={18}/><Txt muted style={{flex:1,fontSize:13}}>{cloudEnabled?'AI extracts activities, times and categories from your description.':'Describe activities with durations or time ranges. Unclear categories will be confirmed with you.'}</Txt></View>
+   <View style={{flexDirection:'row',gap:8,alignItems:'flex-start'}}><Icon name="sparkles-outline" color={C.red} size={18}/><Txt muted style={{flex:1,fontSize:13}}>{cloudEnabled?'AI extracts activities, times and categories from your description.':'Add your Groq API key in Settings for natural-language AI. Basic offline entries still work.'}</Txt></View>
    <Action label={busy?'Processing…':'Add activities'} icon="arrow-forward" disabled={busy||loading||!text.trim()} onPress={()=>void submit(text)}/>
    <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('manual')}><Txt muted>Choose exact times instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
   </>:<>

@@ -118,6 +118,34 @@ def main():
     shot('09-category-deletion')
     print('PASS: Category deletion and activity preservation after restart',flush=True)
 
+    # Enter a synthetic key (never a real credential) and verify native
+    # secure storage persistence; do not make a live Groq call in CI.
+    def scroll_to_groq(label='Save API key'):
+        for _ in range(5):
+            if any(label in (n.get('text'),n.get('content-desc')) for n in snapshot()):
+                return
+            adb('shell','input','swipe','500','1900','500','620','370')
+            time.sleep(.5)
+        raise AssertionError('Groq AI settings not visible')
+    scroll_to_groq()
+    check('Not configured')
+    tap('Groq API key',klass='android.widget.EditText',exact=True)
+    adb('shell','input','text','gsk_smoke_test_not_real')
+    adb('shell','input','keyevent','4')
+    tap('Save API key',exact=True)
+    check('Key saved')
+    adb('shell','am','force-stop',PKG)
+    start()
+    link('settings')
+    scroll_to_groq()
+    check('Key saved')
+    shot('09b-groq-key-configured')
+    scroll_to_groq('Remove API key')
+    tap('Remove API key',exact=True)
+    tap('REMOVE',klass='android.widget.Button',exact=True)
+    check('Not configured')
+    print('PASS: secure Groq key save, persistence, and removal',flush=True)
+
     link('log?mode=manual&widget=1')
     check('Start time')
     check('End time')
