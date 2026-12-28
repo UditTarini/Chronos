@@ -50,12 +50,57 @@ def start():
     adb('shell','am','start','-W','-n',PKG+'/.MainActivity')
 def link(path):
     adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d',f"'chronos://{path}'",'-p',PKG)
+def visible_ime_top():
+    # Android API 35 exposes the visible IME source rectangle in window insets.
+    # Confirm a real keyboard is open; a hardware-keyboard-only test is not valid.
+    end=time.monotonic()+15
+    while time.monotonic()<end:
+        state=adb('shell','dumpsys','window','insets',check=False)
+        state+='\n'+adb('shell','dumpsys','window',check=False)
+        tops=[]
+        for line in state.splitlines():
+            if not re.search(r'(?:mType|type)=ime\b',line,re.I) or not re.search(r'(?:mVisible|visible)=true',line,re.I):
+                continue
+            m=re.search(r'(?:mFrame|frame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]',line,re.I)
+            if m:
+                left,top,right,bottom=map(int,m.groups())
+                if right>left and bottom-top>100 and top>0: tops.append(top)
+        if tops: return min(tops)
+        time.sleep(.5)
+    # Some IMEs expose a keyboard accessibility root but not a window insets dump.
+    tops=[]
+    for node in snapshot():
+        if 'inputmethod' in node.get('package','').lower():
+            coords=list(map(int,re.findall(r'\d+',node.get('bounds',''))))
+            if len(coords)==4 and coords[1]>0 and coords[3]-coords[1]>100:
+                tops.append(coords[1])
+    if tops:return min(tops)
+    raise AssertionError('Soft keyboard did not expose a visible frame')
+def verify_transcript_above_keyboard(expected,label='Activity transcript'):
+    top=visible_ime_top()
+    field=wait_node(label,klass='android.widget.EditText',exact=True)
+    bounds=list(map(int,re.findall(r'\d+',field.get('bounds',''))))
+    assert len(bounds)==4 and bounds[1]+44<top, f'{label} is hidden behind keyboard: field={bounds}, IME top={top}'
+    assert expected in field.get('text',''),f'Text not preserved in {label}: {field.get("text")}'
 def main():
     adb('logcat','-c')
     adb('shell','wm','size','1080x2340')
     adb('shell','wm','density','440')
     start()
     check('Total time logged')
+    adb('shell','settings','put','secure','show_ime_with_hard_keyboard','1')
+    link('log?mode=voice&widget=1')
+    check('Ready to record')
+    scroll_to('Activity transcript',klass='android.widget.EditText')
+    tap('Activity transcript',klass='android.widget.EditText',exact=True)
+    adb('shell','input','text','Keyboard%stest')
+    verify_transcript_above_keyboard('Keyboard test')
+    shot('00a-voice-transcript-keyboard')
+    adb('shell','input','keyevent','4')
+    scroll_to('Close')
+    tap('Close',exact=True)
+    check('Total time logged')
+    print('PASS: Voice transcript stays visible while typing with the software keyboard',flush=True)
     assert not any(n.get('text') in ('Day','Week','Month') for n in snapshot()),'Period tabs should appear only in Reports'
     today=date.fromisoformat(adb('shell','date','+%F').strip())
     today_label=today.strftime('%a %b %d %Y')
@@ -76,7 +121,17 @@ def main():
     check('Describe your activities')
     tap(klass='android.widget.EditText')
     adb('shell','input','text','9am%sto%s10am%scoding%sthen%s10am%sto%s10:30am%scooking')
+    verify_transcript_above_keyboard('9am to 10am coding','Describe your activities')
+    shot('01b-text-entry-keyboard')
     adb('shell','input','keyevent','4')
+    scroll_to('Voice')
+    tap('Voice',exact=True)
+    scroll_to('Activity transcript',klass='android.widget.EditText')
+    tap('Activity transcript',klass='android.widget.EditText',exact=True)
+    verify_transcript_above_keyboard('9am to 10am coding')
+    shot('01c-existing-transcript-keyboard')
+    adb('shell','input','keyevent','4')
+    scroll_to('Add activities')
     tap('Add activities')
     scroll_to('1h 30m')
     check('1h 30m')

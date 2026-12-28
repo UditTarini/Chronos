@@ -1,7 +1,7 @@
 # Chronos — project context
 
 **Source of truth:** [UditTarini/Chronos](https://github.com/UditTarini/Chronos).  
-**Baseline:** app v1.0.11, Android version code 12, implementation commit `cbbec84`. Check `app.json`, current source, GitHub Actions and [CHANGELOG.md](CHANGELOG.md) for newer changes.
+**Baseline:** app v1.0.12, Android version code 13. Check `app.json`, current source, GitHub Actions and [CHANGELOG.md](CHANGELOG.md) for newer changes.
 
 ## Product and owner decisions
 
@@ -20,7 +20,7 @@ Chronos is an Android-first, personal time and habit tracker. The goal is to rec
 
 1. **Home:** today's activities by default, with the date strip swiping between weeks and calendar date selection. Daily category percentages, optional subcategory breakdown, habit overview, and separate swipeable Activities/Timeline tabs. Newest-created records first. Timeline is a 24-hour calendar-style view; tapping a gap opens a 30-minute manual entry preset.
 2. **Log time:** open the voice entry UI, but start recording only when the central microphone is tapped. Stop, re-record without losing earlier transcript, or switch to natural-language text or exact time-wheel manual entry. Widget offers voice and manual routes.
-3. **Extraction:** voice transcript or typed English → local time inference → Groq structured activity extraction (when configured) or basic local parser → category resolution and validation → SQLite. Unknown categories can be selected by the user; remembered preferences help later. Start-time guessing uses the selected date, last relevant positioned activity and device-local time. No AI is needed for manually selected category/time.
+3. **Extraction:** voice transcript or typed English → local time inference → Groq structured activity extraction (when configured) or basic local parser → category resolution and validation → SQLite. Unknown categories can be selected by the user; remembered preferences help later. Start-time guessing uses the selected date, last relevant positioned activity and device-local time. No AI is needed for manually selected category/time. The Log Time form uses native Keyboard Controller to keep the focused text/caret above Android edge-to-edge IME insets.
 4. **Manual/edit:** consistent start/end wheels; default manual start from the latest placed activity end. New draft overlaps of at most 15 minutes may be adjusted without modifying existing rows; larger overlaps are rejected. Edit validation rejects overlaps. Do not invent activity time or silently lose an entry.
 5. **Reports:** day/week/month views, category percentages and subcategory shares. Do not restore period tabs to Home unless requested.
 6. **Habits:** define name, tracked activity, daily completion rule (any occurrence, minimum duration, or start-time window). Completion is derived from actual logs; it is not a fake checkbox entry. Add an unseen activity using the plus button; saving the habit makes its activity reusable in the selector. Habit goals can be edited or removed.
@@ -33,7 +33,7 @@ Chronos is an Android-first, personal time and habit tracker. The goal is to rec
 | Layer | Implementation |
 | --- | --- |
 | Platform | Expo SDK 58, React Native 0.88.2, React 19.3, TypeScript, Expo Router |
-| UI | `src/app/` screens, `src/components/` shared components; theme tokens in `src/components/ui.tsx` |
+| UI | `src/app/` screens, `src/components/` shared components; theme tokens in `src/components/ui.tsx`; Keyboard Controller for Log Time keyboard avoidance |
 | Local state | `src/core/store.tsx` loads and refreshes persisted data; selected local calendar date |
 | Persistence | `src/core/db.ts` (Expo SQLite), `chronos.db`, transactional writes and migrations |
 | Speech recognition | `expo-speech-recognition`, Android installed English on-device recognizer; no audio sent to Groq |

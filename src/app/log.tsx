@@ -1,6 +1,7 @@
-import { useEffect,useMemo,useRef,useState,type ComponentRef,type SetStateAction } from 'react';
-import { View,TextInput,ScrollView,Pressable,Platform,StyleSheet,Image,Alert,Keyboard,KeyboardAvoidingView } from 'react-native';
+import { useEffect,useMemo,useRef,useState,type SetStateAction } from 'react';
+import { View,TextInput,Pressable,Platform,StyleSheet,Image,Alert,Keyboard } from 'react-native';
 import { router,useLocalSearchParams } from 'expo-router';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExpoSpeechRecognitionModule,useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { useStore } from '../core/store';
@@ -29,10 +30,8 @@ export default function Log(){
  const {date,setDate,categories,activities,preferences,refresh,loading}=useStore();
  const day=params.widget==='1'?dateKey():date;
  const insets=useSafeAreaInsets();
- const scrollRef=useRef<ComponentRef<typeof ScrollView>>(null);
- const focusTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
- function revealInput(){if(focusTimer.current)clearTimeout(focusTimer.current);focusTimer.current=setTimeout(()=>{const input=TextInput.State.currentlyFocusedInput();if(input)scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input,24,true);},120);}
- useEffect(()=>{const listener=Keyboard.addListener('keyboardDidShow',revealInput);return()=>{listener.remove();if(focusTimer.current)clearTimeout(focusTimer.current);};},[]);
+ const [editingField,setEditingField]=useState(false);
+ const inputFocus={onFocus:()=>setEditingField(true),onBlur:()=>setEditingField(false)};
  const [mode,setMode]=useState<Mode>(params.mode==='text'?'text':params.mode==='manual'?'manual':'voice');
  const [cloudEnabled,setCloudEnabled]=useState(false);
  useEffect(()=>{let active=true;void getGroqKey().then(k=>{if(active)setCloudEnabled(Boolean(k));}).catch(()=>{});return()=>{active=false;};},[]);
@@ -75,6 +74,7 @@ export default function Log(){
  }
  async function submit(value:string){
   if(!value.trim()||submitting.current||busy)return;
+  Keyboard.dismiss();
   setError('');setBusy(true);submitting.current=true;
   const request=requestId.current;
   try{
@@ -86,6 +86,7 @@ export default function Log(){
  }
  async function submitManual(){
   if(busy||submitting.current)return;
+  Keyboard.dismiss();
   const request=requestId.current;
   submitting.current=true;setBusy(true);setError('');
   try{
@@ -108,6 +109,7 @@ export default function Log(){
  }
  async function start(){
   if(starting||downloading||voiceActive.current||busy)return;
+  Keyboard.dismiss();
   const request=++requestId.current;
   setError('');setDownloadStatus('');setMissingLocale(null);setStarting(true);
   try{
@@ -179,15 +181,15 @@ export default function Log(){
  useEffect(()=>()=>{requestId.current++;voiceActive.current=false;clearStopTimer();try{ExpoSpeechRecognitionModule.abort();}catch{}},[]);
  function changeMode(next:Mode){
   if(next===mode||busy)return;
-  cancelVoice();setPending([]);setError('');setDownloadStatus('');setMode(next);
+  Keyboard.dismiss();setEditingField(false);cancelVoice();setPending([]);setError('');setDownloadStatus('');setMode(next);
  }
- return <KeyboardAvoidingView style={{flex:1,backgroundColor:C.bg}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView ref={scrollRef} style={{flex:1,backgroundColor:C.bg}} contentContainerStyle={[styles.page,{paddingTop:Math.max(insets.top,16),paddingBottom:Math.max(insets.bottom,20)}]} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+ return <KeyboardAwareScrollView bottomOffset={32} disableScrollOnKeyboardHide style={{flex:1,backgroundColor:C.bg}} contentContainerStyle={[styles.page,{paddingTop:Math.max(insets.top,16),paddingBottom:Math.max(insets.bottom,20)}]} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
   <View style={styles.row}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><Image source={require('../../assets/brand.png')} style={{width:30,height:30,borderRadius:7}}/><Txt style={{fontSize:20,fontWeight:'700',letterSpacing:-.7}}>chronos</Txt></View>
    <Pressable accessibilityLabel="Close" onPress={close} disabled={busy} style={{padding:11}}><Icon name="close" color={C.ink}/></Pressable></View>
   <View style={styles.row}><Txt style={styles.title}>Log time</Txt><Txt muted style={{fontSize:12}}>{day===dateKey()?'Today, ':''}{fromKey(day).toLocaleDateString('en',{day:'numeric',month:'short'})}</Txt></View>
   <SlidingTabs values={modeValues} value={mode} onChange={changeMode} labels={modeLabels} icons={modeIcons} disabled={busy}/>
   <Action secondary icon="stopwatch-outline" label="Live Log" disabled={busy||recording||starting||stopping||pending.length>0} onPress={()=>{cancelVoice();router.dismissTo('/live-log');}}/>
-  <SwipePanel values={modeValues} value={mode} onChange={changeMode} disabled={busy||recording||starting||stopping||pending.length>0}>
+  <SwipePanel values={modeValues} value={mode} onChange={changeMode} disabled={busy||recording||starting||stopping||pending.length>0||editingField}>
   <ErrorText error={error}/>
   {!!question&&mode!=='manual'&&!pending.length&&<Panel><Txt style={styles.heading}>AI needs clarification</Txt><Txt>{question}</Txt><Txt muted>Record your answer or edit the existing text. Your previous input stays here.</Txt></Panel>}
   {pending.length>0?<Panel><Txt style={styles.heading}>Choose categories</Txt><Txt muted>Chronos will remember your selection for matching activities.</Txt>
@@ -199,11 +201,12 @@ export default function Log(){
    {(recording||stopping)&&<Action icon="stop-circle-outline" label={stopping?'Finishing…':'Stop recording'} disabled={stopping||busy} onPress={stop}/>}
    {missingLocale&&canDownload&&<Action secondary icon="download-outline" label={downloading?'Downloading English…':'Download English model'} disabled={downloading||starting||recording} onPress={()=>void downloadModel()}/>}
    {downloadStatus&&<Txt muted>{downloadStatus}</Txt>}
-   {!!text&&<><Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" onFocus={revealInput} value={text} editable={!recording&&!starting&&!stopping&&!busy} onChangeText={setText} multiline style={[s.field,{minHeight:100,maxHeight:220,textAlignVertical:'top'}]}/>{!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}</>}
+   <Txt muted style={styles.label}>Activity transcript</Txt><TextInput accessibilityLabel="Activity transcript" {...inputFocus} value={text} editable={!recording&&!starting&&!stopping&&!busy} onChangeText={setText} placeholder="Type or edit your activity here" placeholderTextColor={C.muted} multiline style={[s.field,{minHeight:100,maxHeight:220,textAlignVertical:'top'}]}/>
+   {!recording&&!stopping&&<Action secondary label={busy?'Processing…':'Add activities'} disabled={busy||!text.trim()} onPress={()=>void submit(text)}/>}
    <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('text')}><Txt muted>Enter manually instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
   </>:mode==='text'?<>
    <Txt style={styles.label}>Describe your activities</Txt>
-   <TextInput accessibilityLabel="Describe your activities" onFocus={revealInput} value={text} onChangeText={setText} placeholder="E.g. I slept from 1 am to 5 am, then exercised for an hour." placeholderTextColor={C.muted} multiline style={[s.field,{minHeight:170,textAlignVertical:'top'}]}/>
+   <TextInput accessibilityLabel="Describe your activities" {...inputFocus} value={text} onChangeText={setText} placeholder="E.g. I slept from 1 am to 5 am, then exercised for an hour." placeholderTextColor={C.muted} multiline style={[s.field,{minHeight:170,textAlignVertical:'top'}]}/>
    <View style={{flexDirection:'row',gap:8,alignItems:'flex-start'}}><Icon name="sparkles-outline" color={C.red} size={18}/><Txt muted style={{flex:1,fontSize:13}}>{cloudEnabled?'AI extracts activities, times and categories from your description.':'Add your Groq API key in Settings for natural-language AI. Basic offline entries still work.'}</Txt></View>
    <Action label={busy?'Processing…':'Add activities'} icon="arrow-forward" disabled={busy||loading||!text.trim()} onPress={()=>void submit(text)}/>
    <Pressable style={s.link} disabled={busy} onPress={()=>changeMode('manual')}><Txt muted>Choose exact times instead</Txt><Icon name="arrow-forward" size={15}/></Pressable>
@@ -211,14 +214,14 @@ export default function Log(){
    {loading?<Txt muted>Loading activities…</Txt>:<View style={{flexDirection:'row',gap:8}}><TimeWheel label="Start time" value={startTime} onChange={setStartTime}/><TimeWheel label="End time" value={endTime} onChange={setEndTime}/></View>}
    {preset.dayComplete&&!manualTimes&&<Txt muted>The latest activity ends at midnight. Choose an earlier available time or another date.</Txt>}
    <View style={s.duration}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><Icon name="timer-outline" color="#ff8290"/><Txt muted>Duration</Txt></View><Txt style={{fontWeight:'700',fontSize:16,color:'#ff8290'}}>{fmtDuration(minutes)}{minuteOf(endTime)<minuteOf(startTime)?' · next day':''}</Txt></View>
-   <Txt style={styles.label}>Activity</Txt><TextInput accessibilityLabel="Activity" onFocus={revealInput} value={activity} onChangeText={setActivity} placeholder="What did you do?" placeholderTextColor={C.muted} style={s.field}/>
-   <Txt style={styles.label}>Subcategory (optional)</Txt><TextInput accessibilityLabel="Subcategory" onFocus={revealInput} value={subcategory} onChangeText={setSubcategory} placeholder="Auto detect" placeholderTextColor={C.muted} style={s.field}/>
+   <Txt style={styles.label}>Activity</Txt><TextInput accessibilityLabel="Activity" {...inputFocus} value={activity} onChangeText={setActivity} placeholder="What did you do?" placeholderTextColor={C.muted} style={s.field}/>
+   <Txt style={styles.label}>Subcategory (optional)</Txt><TextInput accessibilityLabel="Subcategory" {...inputFocus} value={subcategory} onChangeText={setSubcategory} placeholder="Auto detect" placeholderTextColor={C.muted} style={s.field}/>
    <Txt style={styles.label}>Category</Txt><Pressable accessibilityRole="button" accessibilityLabel="Select category" accessibilityState={{expanded:categoryOpen}} onPress={()=>setCategoryOpen(v=>!v)} style={[s.field,{flexDirection:'row',alignItems:'center',gap:9}]}><View style={{width:9,height:9,borderRadius:5,backgroundColor:selectedCategory?.color??C.muted}}/><Txt style={{flex:1}}>{selectedCategory?.name??'Auto categorize'}</Txt><Icon name={categoryOpen?'chevron-up':'chevron-down'} size={16}/></Pressable>
    {categoryOpen&&<Panel>{[{id:null,name:'Auto categorize',color:C.muted},...categories].map(c=><Pressable key={c.id??'auto'} style={s.categoryOption} onPress={()=>{setCategoryId(c.id);setCategoryOpen(false);}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:c.color}}/><Txt style={{flex:1}}>{c.name}</Txt>{categoryId===c.id&&<Icon name="checkmark" color={C.red}/>}</Pressable>)}</Panel>}
    <Action icon="checkmark" label={busy?'Saving…':'Save activity'} disabled={busy||loading||!activity.trim()||minutes===0} onPress={()=>void submitManual()}/>
   </>}
  </SwipePanel>
- </ScrollView></KeyboardAvoidingView>;
+ </KeyboardAwareScrollView>;
 }
 const s=StyleSheet.create({
  tabs:{flexDirection:'row',backgroundColor:C.panel,padding:4,gap:4,borderRadius:13,borderWidth:1,borderColor:C.line},

@@ -1,13 +1,13 @@
 # Feature inventory
 
-Baseline: Chronos v1.0.11. **Implemented** means code exists in the repository; it does not imply every path has been tested on physical Android hardware. Latest QA status is in [TASKS.md](TASKS.md) and [Actions](https://github.com/UditTarini/Chronos/actions).
+Baseline: Chronos v1.0.12. **Implemented** means code exists in the repository; it does not imply every path has been tested on physical Android hardware. Latest QA status is in [TASKS.md](TASKS.md) and [Actions](https://github.com/UditTarini/Chronos/actions).
 
 | Feature | State | Acceptance notes |
 | --- | --- | --- |
 | Daily Home and date slider | Implemented | Home has no Day/Week/Month switch; horizontal week swipes select a valid retained date, calendar still available |
 | Activity list | Implemented | Most recently added activity appears first; edit/delete supported |
 | 24-hour timeline | Implemented | Midnight to midnight, swipe between Activities/Timeline, tap gap for 30-minute preset; unplaced activities visible separately |
-| Voice entry | Implemented, device QA needed | Voice UI opens without automatically recording; central mic starts; stop and append to existing transcript; English on-device recognizer |
+| Voice entry | Implemented, device QA needed | Voice UI opens without automatically recording; central mic starts; stop and append to existing transcript; always-available editable field with native keyboard-aware scrolling; English on-device recognizer |
 | Natural-language text entry | Implemented | Free-form English; infer title, duration, clock range, category and subcategory |
 | Manual and edit forms | Implemented | Consistent start/end wheels, start from latest activity end by default; keyboard-safe screen |
 | Time inference | Implemented | Prefer explicit values; infer AM/PM from previous entry and local clock; infer start for duration-only entries when possible |

@@ -2,6 +2,12 @@
 
 This records notable Chronos application changes from repository history. Code is the source of truth; a listed feature does not imply verified hardware behavior. No application version bump is required for documentation-only changes.
 
+## v1.0.12
+
+- Replaced the Log Time page's iOS-only keyboard avoidance and delayed scroll workaround with Expo-compatible native Keyboard Controller keyboard-aware scrolling.
+- Voice transcript is editable even while empty; scrolling tracks the focused caret in Voice, Text and Manual modes. Transcript text remains intact when switching tabs; horizontal swipe handling is disabled while an input is focused.
+- Added Android emulator regression checks for the actual soft keyboard and editable transcript visibility. Physical-device confirmation remains pending.
+
 ## v1.0.11 — cbbec84
 
 - Home now stays on the selected day; Day/Week/Month tabs remain in Reports.

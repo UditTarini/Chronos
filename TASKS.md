@@ -1,10 +1,12 @@
 # Chronos — active tasks and verification
 
-Baseline: v1.0.11 (`cbbec84`). This is a living handoff, not a promise that all work below is approved.
+Baseline: v1.0.12. This is a living handoff, not a promise that all work below is approved.
 
 ## In progress / check current CI
 
-- [ ] **Release QA:** inspect the [v1.0.11 ARM64 APK build](https://github.com/UditTarini/Chronos/actions/runs/52162666010) and [emulator smoke test](https://github.com/UditTarini/Chronos/actions/runs/52162665955). Both were running at the handoff; inspect current results rather than assuming completion. The source-check runs succeeded.
+- [ ] **Keyboard regression (v1.0.12):** verify the Android phone APK and emulator with a real soft keyboard. In Voice, type in the empty transcript, edit existing text and answer a clarification without the caret hiding behind the IME. Test Text and Manual tabs too. Native Keyboard Controller now replaces the prior workaround.
+
+- [ ] **Release QA:** inspect the [v1.0.11 ARM64 APK build](https://github.com/UditTarini/Chronos/actions/runs/52162666010) and [emulator smoke test](https://github.com/UditTarini/Chronos/actions/runs/52162665955). The ARM64 build and source checks succeeded. The emulator run failed finding the Start time hour 09 wheel after reopening an activity; that unrelated device regression is not resolved.
 - [ ] **Prior regression:** the v1.0.10 Android smoke run ([logs/run](https://github.com/UditTarini/Chronos/actions/runs/52159095982)) failed finding Live Log's "Recording activity" label after Start tracking. v1.0.11 scrolls to the label in the test; the actual device behavior still requires verification. If it fails again, inspect screenshot, UI hierarchy and logcat before changing app logic. Verify no active session is lost or duplicated.
 - [ ] **Physical-device smoke:** install the latest APK on the owner's Android phone; verify startup size and slow fade, Home date swipes and report-only period tabs, Pomodoro ring direction, custom habit creation and reuse.
 - [ ] **Voice/device checks:** permission prompts, English model download/availability, longer free-form recording, transcript append on clarification, keyboard visibility, manual fallback when on-device recognition is unavailable.
