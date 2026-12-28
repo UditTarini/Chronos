@@ -24,6 +24,7 @@ jobs:
           npm ci
           npm test
           npm run typecheck
+          python3 -m unittest discover -s scripts -p test_android_smoke.py
       - name: Generate native project
         run: npx expo prebuild --platform android --no-install
       - name: Build standalone x86_64 test APK

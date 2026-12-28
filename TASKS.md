@@ -4,6 +4,8 @@ Baseline: v1.0.13. This is a living handoff, not a promise that all work below i
 
 ## In progress / check current CI
 
+- [ ] **Emulator run 52372574465:** native x86_64 APK compiled and installed; screenshot shows Chronos Home behind a system Pixel Launcher ANR dialog. Added bounded recovery for that exact launcher dialog only, with captured evidence; all Chronos errors still fail CI. Re-run pending.
+
 - [ ] **App Lock (agent/app-lock):** verify new Android APK on emulator and physical phone. Opt in to accessibility, choose a synthetic target app, test Home redirection and active-window edit rejection, missed-habit next-day and overnight schedules, service restart and permission revocation. Confirm Settings, launcher, phone, keyboard and Chronos remain accessible. No hard OS lock.
 
 - [ ] **Keyboard regression (v1.0.12):** verify the Android phone APK and emulator with a real soft keyboard. In Voice, type in the empty transcript, edit existing text and answer a clarification without the caret hiding behind the IME. Test Text and Manual tabs too. Native Keyboard Controller now replaces the prior workaround.
