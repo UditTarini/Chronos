@@ -32,14 +32,26 @@ class LauncherAnrTest(unittest.TestCase):
         self.assertIsNone(smoke.launcher_anr_close(dialog("Pixel Launcher isn't responding",close_id='android:id/button1')))
 
 class ActivityTargetTest(unittest.TestCase):
+    def setUp(self):
+        self.viewport=ET.Element('node',{'class':'android.widget.ScrollView','scrollable':'true','bounds':'[0,315][1080,2074]'})
+
     def test_ignores_activity_behind_bottom_nav(self):
         hidden=ET.Element('node',{'text':'Coding','bounds':'[140,2130][480,2170]'})
-        self.assertIsNone(smoke.visible_activity([hidden],'Coding'))
+        self.assertIsNone(smoke.visible_activity([self.viewport,hidden],'Coding'))
 
     def test_exact_visible_title(self):
         subcategory=ET.Element('node',{'text':'Productive · Coding','bounds':'[140,1500][480,1550]'})
         title=ET.Element('node',{'text':'Coding','bounds':'[140,1600][480,1660]'})
-        self.assertIs(smoke.visible_activity([subcategory,title],'Coding'),title)
+        self.assertIs(smoke.visible_activity([self.viewport,subcategory,title],'Coding'),title)
+
+    def test_visible_activity_near_bottom_after_restart(self):
+        # Bounds captured from the failing emulator screenshot and XML.
+        title=ET.Element('node',{'text':'Coding','bounds':'[217,1873][928,1926]'})
+        self.assertIs(smoke.visible_activity([self.viewport,title],'Coding'),title)
+
+    def test_rejects_inverted_offscreen_bounds(self):
+        title=ET.Element('node',{'text':'Coding','bounds':'[217,2130][928,2074]'})
+        self.assertIsNone(smoke.visible_activity([self.viewport,title],'Coding'))
 
 if __name__=='__main__':
     unittest.main()

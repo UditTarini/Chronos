@@ -69,17 +69,28 @@ def scroll_to(label, max_swipes=5, klass=None):
             time.sleep(.4)
             if visible(): return
     raise AssertionError(f'Could not scroll to {label}')
+def node_bounds(node):
+    values=list(map(int,re.findall(r'-?\d+',node.get('bounds',''))))
+    if len(values)==4 and values[0]<values[2] and values[1]<values[3]:
+        return values
+    return None
+
 def visible_activity(nodes, title):
-    # The emulator has a fixed 1080x2340 viewport. Accessibility can report
-    # children below the ScrollView's visible area, including behind the nav.
-    # Only tap an exact title in the unobstructed dashboard content region.
+    # Accessibility can report off-screen children behind the bottom nav.
+    # Use the actual dashboard ScrollView bounds instead of fixed coordinates.
+    viewports=[node_bounds(n) for n in nodes if n.get('class')=='android.widget.ScrollView'
+               and n.get('scrollable')=='true']
+    viewports=[b for b in viewports if b]
+    if not viewports:
+        return None
+    left,top,right,bottom=max(viewports,key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
     for node in nodes:
         if node.get('text') != title:
             continue
-        bounds=list(map(int,re.findall(r'\d+',node.get('bounds',''))))
-        if len(bounds)==4:
+        bounds=node_bounds(node)
+        if bounds:
             x1,y1,x2,y2=bounds
-            if x2>x1 and y2>y1 and 400<=y1 and y2<=1900:
+            if left<=x1 and x2<=right and top+8<=y1 and y2<=bottom-8:
                 return node
     return None
 
