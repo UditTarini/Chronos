@@ -6,13 +6,42 @@ from pathlib import Path
 PKG='com.chronos.timetracker'
 ART=Path('android-smoke-artifacts')
 ART.mkdir(exist_ok=True)
+LAUNCHER_ANR_LIMIT=2
+launcher_anr_recoveries=0
 def adb(*args, check=True):
     return subprocess.run(['adb', *args], check=check, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode('utf-8','replace')
+def launcher_anr_close(nodes):
+    # Only recover a known Android system dialog for the emulator's launcher.
+    # Never dismiss Chronos ANRs, crash dialogs, permission prompts or other apps.
+    title=any(n.get('package')=='android' and n.get('resource-id')=='android:id/alertTitle'
+              and n.get('text')=="Pixel Launcher isn't responding" for n in nodes)
+    if not title:
+        return None
+    return next((n for n in nodes if n.get('package')=='android'
+                 and n.get('resource-id')=='android:id/aerr_close'
+                 and n.get('class')=='android.widget.Button' and n.get('text')=='Close app'
+                 and n.get('enabled')=='true' and n.get('clickable')=='true'),None)
+
 def snapshot():
+    global launcher_anr_recoveries
     adb('shell','uiautomator','dump','/sdcard/chronos-ui.xml')
     raw=adb('shell','cat','/sdcard/chronos-ui.xml')
     (ART/'latest.xml').write_text(raw)
-    return list(ET.fromstring(raw).iter('node'))
+    nodes=list(ET.fromstring(raw).iter('node'))
+    close=launcher_anr_close(nodes)
+    if close is not None:
+        if launcher_anr_recoveries>=LAUNCHER_ANR_LIMIT:
+            raise AssertionError('Pixel Launcher repeatedly blocked the emulator test')
+        launcher_anr_recoveries+=1
+        name=f'launcher-anr-{launcher_anr_recoveries}'
+        (ART/(name+'.xml')).write_text(raw)
+        shot(name)
+        print(f'RECOVERY: Pixel Launcher ANR ({launcher_anr_recoveries}/{LAUNCHER_ANR_LIMIT}); closing only the launcher dialog',flush=True)
+        x1,y1,x2,y2=map(int,re.findall(r'\d+',close.get('bounds','')))
+        adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+        time.sleep(2)
+        return snapshot()
+    return nodes
 def wait_node(label=None, klass=None, timeout=60, exact=False):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
@@ -87,6 +116,19 @@ def main():
     adb('shell','wm','size','1080x2340')
     adb('shell','wm','density','440')
     start()
+    check('Total time logged')
+    # App Lock smoke: verify both native-backed modes without granting access.
+    link('app-lock')
+    check('App Lock')
+    check('Habit Lock')
+    check('Focus Schedule')
+    check('Enable Android access')
+    check('Next-day restriction')
+    shot('00-app-lock-habit')
+    tap('Focus Schedule')
+    check('Restriction schedule')
+    shot('00-app-lock-schedule')
+    tap('Today',exact=True)
     check('Total time logged')
     adb('shell','settings','put','secure','show_ime_with_hard_keyboard','1')
     link('log?mode=voice&widget=1')
@@ -344,4 +386,4 @@ if __name__=='__main__':
         except Exception: pass
         raise
     finally:
-        (ART/'logcat.txt').write_text(adb('logcat','-d','-t','2500',check=False))
+        (ART/'logcat.txt').write_text(adb('logcat','-d','-b','all',check=False))

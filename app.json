@@ -2,7 +2,7 @@
   "expo": {
     "name": "Chronos",
     "slug": "chronos",
-    "version": "1.0.12",
+    "version": "1.0.13",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -17,7 +17,7 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.chronos.timetracker",
       "allowBackup": false,
-      "versionCode": 13,
+      "versionCode": 14,
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
