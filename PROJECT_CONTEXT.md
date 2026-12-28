@@ -1,7 +1,7 @@
 # Chronos — project context
 
 **Source of truth:** [UditTarini/Chronos](https://github.com/UditTarini/Chronos).  
-**Baseline:** app v1.0.12, Android version code 13. Check `app.json`, current source, GitHub Actions and [CHANGELOG.md](CHANGELOG.md) for newer changes.
+**Baseline:** app v1.0.13, Android version code 14. Check `app.json`, current source, GitHub Actions and [CHANGELOG.md](CHANGELOG.md) for newer changes.
 
 ## Product and owner decisions
 
@@ -27,6 +27,8 @@ Chronos is an Android-first, personal time and habit tracker. The goal is to rec
 7. **Pomodoro:** sidebar tool with focus (20 min) and break (5 min) tabs, configurable durations, start/pause/resume/reset, persistent deadline and a crimson ring that depletes clockwise from twelve o'clock (right side first).
 8. **Live Log:** enter an activity name, optionally choose category, start, leave app, return and Stop & Log. Timestamp-backed elapsed time survives app process restart. An ongoing Android notification, when allowed, displays elapsed time and opens the app to stop/log. AI may categorize the stopped session but must never change its measured time. Keep frozen sessions on save/overlap error; atomic finalization avoids duplicates. Database stores whole minutes; short sessions round to at least a minute, and overnight sessions split across days.
 9. **Splash:** fixed large logo and lowercase wordmark; no zoom or bounce. Current implementation fades branding over 1,000 ms and reveals the app over 350 ms. Native Android splash handoff still needs physical-device verification.
+
+10. **App Lock:** sidebar Habit Lock and Focus Schedule. On-device foreground-app package checking via user-enabled AccessibilityService, no content access or app usage uploads. Rules and recent aggregate habit evidence persist in native preferences. Missing any daily habit triggers next-day configurable same-day restriction; schedules can span midnight. No pause inside Chronos, no edits during active windows. Basic service is revocable and relies on local time. Essential system/call/messaging/home/keyboard packages are excluded.
 
 ## Current architecture
 

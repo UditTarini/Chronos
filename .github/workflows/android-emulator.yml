@@ -1,7 +1,7 @@
 name: Android emulator smoke test
 on:
   push:
-    branches: ['test/android-emulator', 'build/android-apk']
+    branches: ['test/android-emulator', 'build/android-apk', 'agent/app-lock']
   workflow_dispatch:
 permissions:
   contents: read

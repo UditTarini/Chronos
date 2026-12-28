@@ -5,10 +5,10 @@ import { Slot,router,usePathname } from 'expo-router';
 import { C,Icon,Txt,type IconName } from './ui';
 import { useStore } from '../core/store';
 import { dateKey } from '../core/domain';
-type Route='/'|'/calendar'|'/habits'|'/pomodoro'|'/live-log'|'/log'|'/reports'|'/settings';
+type Route='/'|'/calendar'|'/habits'|'/pomodoro'|'/live-log'|'/log'|'/reports'|'/settings'|'/app-lock';
 type Item={label:string;href:Route;icon:IconName};
 const items:Item[]=[{label:'Today',href:'/',icon:'grid-outline'},{label:'Habits',href:'/habits',icon:'checkbox-outline'},{label:'Log time',href:'/log',icon:'mic-outline'},{label:'Reports',href:'/reports',icon:'bar-chart-outline'},{label:'Settings',href:'/settings',icon:'settings-outline'}];
-const menu:Item[]=[items[0],{label:'Calendar',href:'/calendar',icon:'calendar-outline'},items[1],{label:'Pomodoro',href:'/pomodoro',icon:'timer-outline'},{label:'Live Log',href:'/live-log',icon:'stopwatch-outline'},items[2],items[3],items[4]];
+const menu:Item[]=[items[0],{label:'Calendar',href:'/calendar',icon:'calendar-outline'},items[1],{label:'Pomodoro',href:'/pomodoro',icon:'timer-outline'},{label:'Live Log',href:'/live-log',icon:'stopwatch-outline'},{label:'App Lock',href:'/app-lock',icon:'lock-closed-outline'},items[2],items[3],items[4]];
 function Wordmark(){return <View style={{flexDirection:'row',gap:8,alignItems:'center'}}><Image source={require('../../assets/brand.png')} style={s.brandIcon}/><Txt style={{fontSize:23,letterSpacing:-.8,fontWeight:'700'}}>chronos<Txt style={{color:C.red,fontSize:23}}>.</Txt></Txt></View>;}
 export default function Shell(){
  const insets=useSafeAreaInsets(),path=usePathname(),{setDate,liveSession}=useStore();

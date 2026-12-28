@@ -1,0 +1,4 @@
+<resources>
+  <string name="chronos_app_lock_label">Chronos App Lock</string>
+  <string name="chronos_app_lock_description">Checks foreground app names against your local habit and focus rules and returns you to Home during a lock. Does not read screen content or send app usage data.</string>
+</resources>

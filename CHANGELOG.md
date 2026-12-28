@@ -2,6 +2,12 @@
 
 This records notable Chronos application changes from repository history. Code is the source of truth; a listed feature does not imply verified hardware behavior. No application version bump is required for documentation-only changes.
 
+## v1.0.13
+
+- Added sidebar App Lock with Habit Lock (miss any daily habit, restrict selected apps the next day) and Focus Schedule (weekday and overnight windows). Independent rules, configurable start/duration, eligible installed-app picker and explicit Android accessibility opt-in.
+- Native local rules and daily habit evidence persist across app closure; active rule editing is disabled. No pause or early unlock in Chronos; system access remains revocable and essential packages stay available. Device-clock changes, force-stop and permission revocation are outside this basic lock’s control.
+- Added regression tests for daily habit evidence, next-day and overnight windows. Native build and device checks pending.
+
 ## v1.0.12
 
 - Replaced the Log Time page's iOS-only keyboard avoidance and delayed scroll workaround with Expo-compatible native Keyboard Controller keyboard-aware scrolling.
