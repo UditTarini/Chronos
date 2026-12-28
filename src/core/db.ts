@@ -3,9 +3,11 @@ import { retentionCutoff, dateKey, validateDraft, type Activity, type Category, 
 import { decodeLiveSession,makeLiveSession,stopLiveSession,liveDrafts,type LiveSession } from './liveLog';
 import { validateHabit,type Habit,type HabitDraft } from './habits';
 import { decodeTimer,type PomodoroState } from './pomodoro';
-import { subcategoryFor } from './subcategories';
+import { subcategoryFor,storedSubcategory } from './subcategories';
 import { resolveSmallOverlap } from './entryUX';
 import { normalize } from './classifier';
+import type { ActivityMapping,MappingDraft } from './activityMapper';
+import { initializeActivityMappings,writeActivityMapping,removeActivityMapping } from './activityMappingStorage';
 import { initializeCategories, deleteCategoryInTransaction } from './categoryStorage';
 let connection: Promise<SQLite.SQLiteDatabase> | undefined;
 async function initialize() {
@@ -23,6 +25,7 @@ async function initialize() {
    await db.execAsync('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
    await db.execAsync("CREATE TABLE IF NOT EXISTS habits(id TEXT PRIMARY KEY,name TEXT NOT NULL,activity TEXT NOT NULL,rule TEXT NOT NULL,targetMinutes INTEGER NOT NULL,windowStart INTEGER NOT NULL,windowEnd INTEGER NOT NULL,createdDate TEXT NOT NULL)");
    await initializeCategories(db);
+   await initializeActivityMappings(db);
   });
   return db;
 }
@@ -39,10 +42,11 @@ export async function readAll() {
  const activities=await db.getAllAsync<Activity>('SELECT * FROM activities WHERE date >= ? ORDER BY date, createdAt, id',retentionCutoff());
  const categories=await db.getAllAsync<Category>('SELECT * FROM categories ORDER BY rowid');
  const prefs=await db.getAllAsync<{phrase:string;categoryId:string}>('SELECT phrase,categoryId FROM preferences WHERE updatedAt >= ?',retentionCutoff());
+ const mappings=await db.getAllAsync<ActivityMapping>('SELECT * FROM activity_mappings ORDER BY activity COLLATE NOCASE');
  const home=await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='home_subcategories'");
  const habits=await db.getAllAsync<Habit>('SELECT * FROM habits ORDER BY createdDate,rowid');
  const live=await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key='live_log'");
- return {activities,categories,habits,liveSession:decodeLiveSession(live?.value),showHomeSubcategories:home?.value==='1',preferences:Object.fromEntries(prefs.map(p=>[p.phrase,p.categoryId])) as Record<string,string>};
+ return {activities,categories,habits,mappings,liveSession:decodeLiveSession(live?.value),showHomeSubcategories:home?.value==='1',preferences:Object.fromEntries(prefs.map(p=>[p.phrase,p.categoryId])) as Record<string,string>};
 }
 export async function saveDrafts(drafts: Draft[], learned: Draft[]=[]){
  const db=await database();
@@ -52,7 +56,7 @@ export async function saveDrafts(drafts: Draft[], learned: Draft[]=[]){
   const cats=await txn.getAllAsync<Category>('SELECT * FROM categories');
   const records:Activity[]=[];
   for(const d of drafts){if(!d.categoryId||!cats.some(c=>c.id===d.categoryId))throw new Error('Select a valid category.');const resolved=resolveSmallOverlap(d,[...existing,...records]);validateDraft(resolved,[...existing,...records]);const record={...resolved,categoryId:d.categoryId,id:uid(),createdAt:Date.now()+records.length};records.push(record);if(resolved!==d)adjusted.push(record);}
-  for(const a of records)await txn.runAsync('INSERT INTO activities(id,title,minutes,categoryId,date,startMinute,createdAt,subcategory) VALUES(?,?,?,?,?,?,?,?)',a.id,a.title.trim(),a.minutes,a.categoryId,a.date,a.startMinute,a.createdAt,subcategoryFor(a.title,a.subcategory));
+  for(const a of records)await txn.runAsync('INSERT INTO activities(id,title,minutes,categoryId,date,startMinute,createdAt,subcategory) VALUES(?,?,?,?,?,?,?,?)',a.id,a.title.trim(),a.minutes,a.categoryId,a.date,a.startMinute,a.createdAt,storedSubcategory(a.title,a.subcategory));
   for(const d of learned)if(d.categoryId)await txn.runAsync('INSERT OR REPLACE INTO preferences VALUES(?,?,?)',normalize(d.title),d.categoryId,dateKey());
  });
  return adjusted;
@@ -65,7 +69,7 @@ export async function updateActivity(id:string,d:Draft){
   if(!current)throw new Error('This activity no longer exists.');
   if(!d.categoryId||!await txn.getFirstAsync('SELECT id FROM categories WHERE id=?',d.categoryId))throw new Error('Select a category.');
   validateDraft(d,existing,id);
-  await txn.runAsync('UPDATE activities SET title=?,minutes=?,categoryId=?,date=?,startMinute=?,subcategory=? WHERE id=?',d.title.trim(),d.minutes,d.categoryId,d.date,d.startMinute,subcategoryFor(d.title,d.subcategory),id);
+  await txn.runAsync('UPDATE activities SET title=?,minutes=?,categoryId=?,date=?,startMinute=?,subcategory=? WHERE id=?',d.title.trim(),d.minutes,d.categoryId,d.date,d.startMinute,storedSubcategory(d.title,d.subcategory),id);
   if(current.categoryId!==d.categoryId)await txn.runAsync('INSERT OR REPLACE INTO preferences VALUES(?,?,?)',normalize(d.title),d.categoryId,dateKey());
  });
 }
@@ -73,9 +77,15 @@ export async function removeActivity(id:string){const db=await database();await 
 export async function addCategory(name:string,color:string){const db=await database();if(!name.trim())throw new Error('Enter a category name.');await db.runAsync('INSERT INTO categories VALUES(?,?,?)',uid(),name.trim(),color);}
 export async function renameCategory(id:string,name:string){const db=await database();if(!name.trim())throw new Error('Enter a category name.');await db.runAsync('UPDATE categories SET name=? WHERE id=?',name.trim(),id);}
 
+export async function saveActivityMapping(draft:MappingDraft,oldKey?:string){
+ const db=await database();
+ await db.withExclusiveTransactionAsync(async txn=>{await writeActivityMapping(txn,draft,oldKey);});
+}
+export async function deleteActivityMapping(key:string){const db=await database();await removeActivityMapping(db,key);}
+
 export async function removeCategory(id:string,replacementId:string|null){
  const db=await database();
- await db.withExclusiveTransactionAsync(async txn=>{await deleteCategoryInTransaction(txn,id,replacementId);});
+ await db.withExclusiveTransactionAsync(async txn=>{await txn.runAsync('DELETE FROM activity_mappings WHERE categoryId=?',id);await deleteCategoryInTransaction(txn,id,replacementId);});
 }
 
 export async function setHomeSubcategories(value:boolean){const db=await database();await db.runAsync("INSERT OR REPLACE INTO app_settings(key,value) VALUES('home_subcategories',?)",value?'1':'0');}

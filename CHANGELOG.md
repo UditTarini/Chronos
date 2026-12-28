@@ -4,6 +4,8 @@ This records notable Chronos application changes from repository history. Code i
 
 ## v1.0.13
 
+- Added Activity Mapper in the sidebar: create, edit, delete local activity mappings with category and custom subcategory. Suggestions from existing logs and remembered categories. Mapping takes priority on all auto-categorization paths; mapped simple statements work offline, mixed statements send unmatched items to Groq, complex language still uses Groq for extraction. Existing activities are not retroactively changed.
+
 - Added sidebar App Lock with Habit Lock (miss any daily habit, restrict selected apps the next day) and Focus Schedule (weekday and overnight windows). Independent rules, configurable start/duration, eligible installed-app picker and explicit Android accessibility opt-in.
 - Native local rules and daily habit evidence persist across app closure; active rule editing is disabled. No pause or early unlock in Chronos; system access remains revocable and essential packages stay available. Device-clock changes, force-stop and permission revocation are outside this basic lock’s control.
 - Added regression tests for daily habit evidence, next-day and overnight windows. Native build and device checks pending.

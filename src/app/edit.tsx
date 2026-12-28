@@ -4,7 +4,7 @@ import { router,useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../core/store';
 import { updateActivity,removeActivity } from '../core/db';
-import { subcategoryFor } from '../core/subcategories';
+import { storedSubcategory } from '../core/subcategories';
 import { fmtDuration,fromKey,type Activity } from '../core/domain';
 import { editedMinutes,latestPlacedEnd,minuteOf,wheelTime } from '../core/manual';
 import { TimeWheel } from '../components/TimeWheel';
@@ -15,7 +15,7 @@ export default function Edit(){
 }
 function EditForm({activity:a}:{activity:Activity}){
  const {activities,categories,refresh}=useStore(),insets=useSafeAreaInsets();
- const [title,setTitle]=useState(a.title),[subcategory,setSubcategory]=useState(subcategoryFor(a.title,a.subcategory)),[duration,setDuration]=useState(String(a.minutes)),[categoryId,setCategory]=useState(a.categoryId),[placed,setPlaced]=useState(a.startMinute!==null);
+ const [title,setTitle]=useState(a.title),[subcategory,setSubcategory]=useState(storedSubcategory(a.title,a.subcategory)),[duration,setDuration]=useState(String(a.minutes)),[categoryId,setCategory]=useState(a.categoryId),[placed,setPlaced]=useState(a.startMinute!==null);
  const [defaultStart]=useState(()=>a.startMinute??Math.min(latestPlacedEnd(activities,a.date,a.id)??540,1440-a.minutes));
  const [start,setStart]=useState(()=>wheelTime(defaultStart)),[end,setEnd]=useState(()=>wheelTime((defaultStart+a.minutes)%1440));
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);

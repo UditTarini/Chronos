@@ -5,16 +5,16 @@ import { useStore } from '../../core/store';
 import { beginLiveLog,freezeLiveLog,finishLiveLog,discardLiveLog } from '../../core/db';
 import { liveClock,liveElapsed,type LiveSession } from '../../core/liveLog';
 import { showLiveNotification,hideLiveNotification } from '../../core/liveNotification';
-import { classify } from '../../core/classifier';
+import { findMapping } from '../../core/activityMapper';
 import { subcategoryFor } from '../../core/subcategories';
-import { extractActivities } from '../../core/extraction';
+import { categorizeNamedActivity } from '../../core/extraction';
 import { getGroqKey } from '../../core/groqKey';
 import { dateKey,fmtDuration } from '../../core/domain';
 import { ProgressRing } from '../../components/ProgressRing';
 import { Action,C,Icon,Panel,Txt,ErrorText,styles } from '../../components/ui';
 
 export default function LiveLog(){
- const {liveSession:session,categories,preferences,refresh,loading,setDate}=useStore();
+ const {liveSession:session,categories,preferences,mappings,refresh,loading,setDate}=useStore();
  const {stop:stopId}=useLocalSearchParams<{stop?:string}>();
  const {width}=useWindowDimensions(),size=Math.min(300,Math.max(190,width-72));
  const [title,setTitle]=useState(''),[categoryId,setCategoryId]=useState<string|null>(null),[now,setNow]=useState(Date.now),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -35,13 +35,11 @@ export default function LiveLog(){
   finally{lock.current=false;setBusy(false);}
  }
  async function save(s:LiveSession,chosen:string|null){
-  let id=chosen,sub=subcategoryFor(s.title);
+  const mapped=findMapping(s.title,mappings,categories);
+  let id=chosen??mapped?.categoryId??null,sub=mapped?.subcategory??subcategoryFor(s.title);
   if(!id){
-   id=classify(s.title,preferences).categoryId;
-   try{
-    const key=await getGroqKey();
-    if(key){const drafts=await extractActivities(s.title+' for '+Math.max(1,Math.round(liveElapsed(s)/60000))+' minutes',dateKey(new Date(s.startedAt)),categories,preferences,key);if(drafts.length===1){id=drafts[0].categoryId??id;sub=subcategoryFor(s.title,drafts[0].subcategory);}}
-   }catch{/* Offline classification remains available. */}
+   const result=await categorizeNamedActivity(s.title,Math.max(1,Math.round(liveElapsed(s)/60000)),dateKey(new Date(s.startedAt)),categories,preferences,mappings,await getGroqKey());
+   id=result.categoryId;sub=result.subcategory;
   }
   if(!id||!categories.some(c=>c.id===id)){setCategoryId(null);setError('Choose a category to save this activity. Your recorded time is preserved.');return;}
   setCategoryId(id);

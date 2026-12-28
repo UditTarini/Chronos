@@ -4,7 +4,7 @@ import { useStore } from '../../core/store';
 import { saveHabit,deleteHabit } from '../../core/db';
 import { dateKey,fromKey,shiftDay,retentionCutoff } from '../../core/domain';
 import { habitStatus,habitRuleLabel,habitActivityKey,habitActivityOptions,validateHabit,type Habit,type HabitDraft,type HabitRule } from '../../core/habits';
-import { subcategoryFor } from '../../core/subcategories';
+import { storedSubcategory } from '../../core/subcategories';
 import { wheelTime,minuteOf,type WheelTime } from '../../core/manual';
 import { TimeWheel } from '../../components/TimeWheel';
 import { Action,C,Icon,Panel,Txt,ErrorText,styles,type IconName } from '../../components/ui';
@@ -18,7 +18,7 @@ function HabitForm({habit,onClose}:{habit:Habit|null;onClose:()=>void}){
  const [name,setName]=useState(habit?.name??''),[activity,setActivity]=useState(habit?.activity??'Studying'),[rule,setRule]=useState<HabitRule>(habit?.rule??'duration'),[duration,setDuration]=useState(String(habit?.targetMinutes??60));
  const [start,setStart]=useState<WheelTime>(()=>wheelTime(habit?.windowStart??1200)),[end,setEnd]=useState<WheelTime>(()=>wheelTime(habit?.windowEnd??1380));
  const [adding,setAdding]=useState(false),[newActivity,setNewActivity]=useState(''),[added,setAdded]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const known=habitActivityOptions(habits.map(h=>h.activity),activities.map(a=>subcategoryFor(a.title,a.subcategory)),[...(habit?[habit.activity]:[]),...added]);
+ const known=habitActivityOptions(habits.map(h=>h.activity),activities.map(a=>storedSubcategory(a.title,a.subcategory)),[...(habit?[habit.activity]:[]),...added]);
  function choose(value:string){setActivity(value);setAdding(false);setNewActivity('');if(value==='Sleep'&&!habit){setDuration('480');setStart(wheelTime(1200));setEnd(wheelTime(1380));}}
  function addActivity(){
   const value=newActivity.trim();if(!value)return;

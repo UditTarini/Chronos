@@ -72,3 +72,7 @@ Run `npm test` and `npm run typecheck` before building. Physical-device checks s
 ### App Lock (Android)
 
 From the sidebar choose App Lock → Habit Lock or Focus Schedule. Select apps, set times and save; explicitly enable Chronos App Lock in Android accessibility settings. Habit Lock starts the next day after any missed logged daily habit; Focus Schedule can repeat on selected weekdays and cross midnight. Rules are local and there is no in-app pause. Accessibility can be revoked, the device clock changed, and the app force-stopped; this is basic self-control, not a hard OS lockdown. Android native build and hardware verification are required.
+
+### Activity Mapper
+
+In the sidebar, add or edit a mapping for an activity name, category and subcategory. Existing logs and remembered classifications appear as suggestions. Explicit local mappings persist until deleted and take precedence for auto-categorization, including Manual and Live Log. Simple mapped voice/text entries require no LLM call; complex language can still require extraction. Mappings apply to future logs rather than rewriting history.
