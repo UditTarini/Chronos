@@ -31,5 +31,15 @@ class LauncherAnrTest(unittest.TestCase):
         self.assertIsNone(smoke.launcher_anr_close(dialog("Pixel Launcher isn't responding",button_package='com.chronos.timetracker')))
         self.assertIsNone(smoke.launcher_anr_close(dialog("Pixel Launcher isn't responding",close_id='android:id/button1')))
 
+class ActivityTargetTest(unittest.TestCase):
+    def test_ignores_activity_behind_bottom_nav(self):
+        hidden=ET.Element('node',{'text':'Coding','bounds':'[140,2130][480,2170]'})
+        self.assertIsNone(smoke.visible_activity([hidden],'Coding'))
+
+    def test_exact_visible_title(self):
+        subcategory=ET.Element('node',{'text':'Productive · Coding','bounds':'[140,1500][480,1550]'})
+        title=ET.Element('node',{'text':'Coding','bounds':'[140,1600][480,1660]'})
+        self.assertIs(smoke.visible_activity([subcategory,title],'Coding'),title)
+
 if __name__=='__main__':
     unittest.main()

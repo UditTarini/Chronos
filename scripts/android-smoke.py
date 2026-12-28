@@ -69,6 +69,38 @@ def scroll_to(label, max_swipes=5, klass=None):
             time.sleep(.4)
             if visible(): return
     raise AssertionError(f'Could not scroll to {label}')
+def visible_activity(nodes, title):
+    # The emulator has a fixed 1080x2340 viewport. Accessibility can report
+    # children below the ScrollView's visible area, including behind the nav.
+    # Only tap an exact title in the unobstructed dashboard content region.
+    for node in nodes:
+        if node.get('text') != title:
+            continue
+        bounds=list(map(int,re.findall(r'\d+',node.get('bounds',''))))
+        if len(bounds)==4:
+            x1,y1,x2,y2=bounds
+            if x2>x1 and y2>y1 and 400<=y1 and y2<=1900:
+                return node
+    return None
+
+def open_activity(title):
+    for _ in range(6):
+        node=visible_activity(snapshot(),title)
+        if node is not None:
+            x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds','')))
+            adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+            check('Edit activity')
+            return
+        adb('shell','input','swipe','500','1750','500','650','450')
+        time.sleep(.5)
+    raise AssertionError(f'Activity not visible in dashboard content: {title}')
+
+def check_coding_times():
+    for label in ('Start time hour 09','Start time minute 00','Start time period AM',
+                  'End time hour 10','End time minute 00','End time period AM'):
+        assert wait_node(label,exact=True).get('selected')=='true',f'Incorrect selected wheel value: {label}'
+        print('PASS: Selected',label,flush=True)
+
 def shot(name):
     with open(ART/(name+'.png'),'wb') as f:
         subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=True)
@@ -207,15 +239,12 @@ def main():
     shot('03-timeline')
     scroll_to('Activities')
     tap('Activities')
-    scroll_to('Coding')
-    tap('Coding')
-    check('Edit activity')
+    open_activity('Coding')
     shot('04-edit')
     # Explicit activity times are already assigned to the timeline.
     check('Start time')
     check('End time')
-    check('Start time hour 09')
-    check('End time hour 10')
+    check_coding_times()
     shot('04b-edit-wheels')
     scroll_to('Save changes')
     tap('Save changes')
@@ -230,9 +259,8 @@ def main():
     check('Coding')
     check('Cooking')
     shot('05-persisted-dashboard')
-    tap('Coding')
-    check('Start time hour 09')
-    check('End time hour 10')
+    open_activity('Coding')
+    check_coding_times()
     shot('05b-persisted-start-time')
     adb('shell','input','keyevent','4')
     link('reports')
