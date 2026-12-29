@@ -1,0 +1,76 @@
+name: Chronos Play internal testing bundle
+on:
+  push:
+    branches: ['build/play-internal']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install and check source
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+      - name: Generate native project
+        run: npx expo prebuild --platform android --no-install
+      - name: Create signed Play upload bundle
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in UPLOAD_KEYSTORE_BASE64 UPLOAD_STORE_PASSWORD UPLOAD_KEY_ALIAS UPLOAD_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing required Play upload signing secret: $name" >&2
+              exit 1
+            fi
+          done
+          if [[ "$UPLOAD_KEY_ALIAS" == "androiddebugkey" ]]; then
+            echo "A debug key cannot be used for Google Play." >&2
+            exit 1
+          fi
+          umask 077
+          KEYSTORE="$(mktemp "$RUNNER_TEMP/chronos-upload.XXXXXX")"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass:env UPLOAD_STORE_PASSWORD -alias "$UPLOAD_KEY_ALIAS" >/dev/null
+          cd android
+          ./gradlew bundleRelease \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64 \
+            -Pandroid.enableMinifyInReleaseBuilds=false \
+            "-Pandroid.injected.signing.store.file=$KEYSTORE" \
+            "-Pandroid.injected.signing.store.password=$UPLOAD_STORE_PASSWORD" \
+            "-Pandroid.injected.signing.key.alias=$UPLOAD_KEY_ALIAS" \
+            "-Pandroid.injected.signing.key.password=$UPLOAD_KEY_PASSWORD" \
+            --no-daemon --max-workers=2
+          cd ..
+          mkdir -p dist
+          cp android/app/build/outputs/bundle/release/app-release.aab dist/Chronos-1.0.14-play.aab
+          jarsigner -verify dist/Chronos-1.0.14-play.aab
+          # Match the AAB signing certificate against the requested upload key.
+          expected=$(keytool -exportcert -keystore "$KEYSTORE" -storepass:env UPLOAD_STORE_PASSWORD -alias "$UPLOAD_KEY_ALIAS" | sha256sum | cut -d ' ' -f1)
+          actual=$(keytool -printcert -jarfile dist/Chronos-1.0.14-play.aab | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test -n "$actual" && test "$actual" = "$expected"
+          sha256sum dist/Chronos-1.0.14-play.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chronos-1.0.14-play
+          path: dist/Chronos-1.0.14-play.aab
+          if-no-files-found: error
+          retention-days: 30
