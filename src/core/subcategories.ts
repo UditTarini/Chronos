@@ -15,9 +15,11 @@ export function subcategoryFor(title:string,proposed?:string|null){
  const other=value||clean(title)||'Other';
  return other.charAt(0).toUpperCase()+other.slice(1).toLowerCase();
 }
+/** Explicit user/previously stored label is authoritative; only infer missing labels. */
+export function storedSubcategory(title:string,value?:string|null){return value?.trim().replace(/\s+/g,' ').slice(0,60)||subcategoryFor(title);}
 export function subcategoryTotals(items:readonly Activity[],categories:readonly Category[]){
  const groups=new Map<string,{name:string;categoryId:string;minutes:number;color:string}>();
  const total=items.reduce((sum,a)=>sum+a.minutes,0);
- for(const a of items){const name=subcategoryFor(a.title,a.subcategory),key=a.categoryId+'\0'+name.toLowerCase();const group=groups.get(key);if(group)group.minutes+=a.minutes;else groups.set(key,{name,categoryId:a.categoryId,minutes:a.minutes,color:categories.find(c=>c.id===a.categoryId)?.color??'#a5a3ab'});}
+ for(const a of items){const name=storedSubcategory(a.title,a.subcategory),key=a.categoryId+'\0'+name.toLowerCase();const group=groups.get(key);if(group)group.minutes+=a.minutes;else groups.set(key,{name,categoryId:a.categoryId,minutes:a.minutes,color:categories.find(c=>c.id===a.categoryId)?.color??'#a5a3ab'});}
  return [...groups.values()].sort((a,b)=>b.minutes-a.minutes||a.name.localeCompare(b.name)).map(g=>({...g,percentage:total?g.minutes/total*100:0}));
 }

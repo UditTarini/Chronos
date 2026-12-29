@@ -8,13 +8,13 @@ import { useStore } from '../core/store';
 import { saveDrafts } from '../core/db';
 import { selectEnglishLocale,isLanguageError } from '../core/speech';
 import { fmtDuration,dateKey,fromKey,clock,type Draft } from '../core/domain';
-import { classify,normalize } from '../core/classifier';
+import { findMapping } from '../core/activityMapper';
 import { appendTranscript,clarificationContext } from '../core/entryUX';
 import { SlidingTabs } from '../components/SlidingTabs';
 import { buildTimeContext } from '../core/timeInference';
-import { subcategoryFor } from '../core/subcategories';
+import { subcategoryFor,storedSubcategory } from '../core/subcategories';
 import { SwipePanel } from '../components/SwipePanel';
-import { ClarificationRequiredError,extractActivities } from '../core/extraction';
+import { ClarificationRequiredError,extractActivities,categorizeNamedActivity } from '../core/extraction';
 import { getGroqKey } from '../core/groqKey';
 import { elapsedMinutes,manualDrafts,manualTimeDefaults,minuteOf,wheelTime,type WheelTime } from '../core/manual';
 import { TimeWheel } from '../components/TimeWheel';
@@ -27,7 +27,7 @@ const modeLabels={voice:'Voice',text:'Text',manual:'Manual'};
 const modeIcons:Record<Mode,IconName>={voice:'mic-outline',text:'chatbox-outline',manual:'time-outline'};
 export default function Log(){
  const params=useLocalSearchParams<{mode?:string;widget?:string;start?:string;end?:string}>();
- const {date,setDate,categories,activities,preferences,refresh,loading}=useStore();
+ const {date,setDate,categories,activities,preferences,mappings,refresh,loading}=useStore();
  const day=params.widget==='1'?dateKey():date;
  const insets=useSafeAreaInsets();
  const [editingField,setEditingField]=useState(false);
@@ -78,7 +78,7 @@ export default function Log(){
   setError('');setBusy(true);submitting.current=true;
   const request=requestId.current;
   try{
-   const items=await extractActivities(clarificationContext(value,questions),day,categories,preferences,await getGroqKey(),fetch,buildTimeContext(activities,day));
+   const items=await extractActivities(clarificationContext(value,questions),day,categories,preferences,await getGroqKey(),fetch,buildTimeContext(activities,day),mappings);
    if(request!==requestId.current)return;
    submitting.current=false;setQuestions([]);await accept(items);
   }catch(e){if(request===requestId.current){if(e instanceof ClarificationRequiredError)setQuestions(prev=>prev[prev.length-1]===e.message?prev:[...prev,e.message]);else setError(e instanceof Error?e.message:String(e));}}
@@ -90,15 +90,14 @@ export default function Log(){
   const request=requestId.current;
   submitting.current=true;setBusy(true);setError('');
   try{
-   let inferredSubcategory=subcategoryFor(activity,subcategory);
-   let chosen=selectedCategory?.id??categories.find(c=>c.id===preferences[normalize(activity)])?.id??null;
+   const mapped=findMapping(activity,mappings,categories);
+   let chosen=selectedCategory?.id??mapped?.categoryId??null;
+   let inferredSubcategory=subcategory.trim()?storedSubcategory(activity,subcategory):mapped?.subcategory??subcategoryFor(activity);
    const items=manualDrafts(activity,day,minuteOf(startTime),minuteOf(endTime),chosen);
-   if(!chosen){
-    const apiKey=await getGroqKey();
-    if(apiKey){
-     try{const result=await extractActivities(activity+' for '+minutes+' minutes',day,categories,preferences,apiKey);if(result.length===1){chosen=result[0].categoryId;if(!subcategory.trim())inferredSubcategory=subcategoryFor(activity,result[0].subcategory);}}
-     catch{/* Exact times are already known; ask for the category instead. */}
-    }else chosen=classify(activity,preferences).categoryId;
+   if(!selectedCategory&&!mapped){
+    const result=await categorizeNamedActivity(activity,minutes,day,categories,preferences,mappings,await getGroqKey());
+    chosen=result.categoryId;
+    if(!subcategory.trim())inferredSubcategory=result.subcategory;
    }
    if(request!==requestId.current)return;
    for(const item of items){item.categoryId=chosen;item.subcategory=inferredSubcategory;}

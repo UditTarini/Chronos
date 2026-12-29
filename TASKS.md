@@ -4,6 +4,9 @@ Baseline: v1.0.13. This is a living handoff, not a promise that all work below i
 
 ## In progress / check current CI
 
+- [ ] **Activity Mapper (agent/activity-mapper, stacked on App Lock):** verify device creation/edit/delete, persistence and exact report subcategory. Verify local-only mapped extraction, mixed known/unknown entries, category deletion and manual override. Existing logs unchanged; maps persist until removed. Unit and SQLite tests cover these rules.
+
+
 - [ ] **Emulator run 52372574465:** native x86_64 APK compiled and installed; screenshot shows Chronos Home behind a system Pixel Launcher ANR dialog. Added bounded recovery for that exact launcher dialog only, with captured evidence; all Chronos errors still fail CI. Re-run pending.
 
 - [ ] **App Lock (agent/app-lock):** verify new Android APK on emulator and physical phone. Opt in to accessibility, choose a synthetic target app, test Home redirection and active-window edit rejection, missed-habit next-day and overnight schedules, service restart and permission revocation. Confirm Settings, launcher, phone, keyboard and Chronos remain accessible. No hard OS lock.

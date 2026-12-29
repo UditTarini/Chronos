@@ -30,6 +30,8 @@ Chronos is an Android-first, personal time and habit tracker. The goal is to rec
 
 10. **App Lock:** sidebar Habit Lock and Focus Schedule. On-device foreground-app package checking via user-enabled AccessibilityService, no content access or app usage uploads. Rules and recent aggregate habit evidence persist in native preferences. Missing any daily habit triggers next-day configurable same-day restriction; schedules can span midnight. No pause inside Chronos, no edits during active windows. Basic service is revocable and relies on local time. Essential system/call/messaging/home/keyboard packages are excluded.
 
+11. **Activity Mapper:** local, persistent user-defined activity → category + subcategory mappings, editable and deletable from sidebar. Explicit maps take priority over cloud classification and are applied to voice/text, Manual and Live Log. Case/common verb inflections match; no broad substring match. If the local parser fully understands a mapped entry, no Groq request is needed; in a simple mixed entry, only unmapped titles are sent to Groq. Complex extraction may still use Groq. Suggestions come from retained logs and remembered category preferences; saving a mapping does not rewrite historical logs.
+
 ## Current architecture
 
 | Layer | Implementation |

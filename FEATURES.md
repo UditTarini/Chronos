@@ -22,6 +22,7 @@ Baseline: Chronos v1.0.13. **Implemented** means code exists in the repository; 
 | Habits | Implemented | Create/edit/delete habits; automatic daily checks from logs, any/duration/time-window rules, progress and week history |
 | Custom habit activities | Implemented | Plus button adds previously unseen name, selects it; persists/reuses when a habit is saved, without creating a fabricated log |
 | App Lock | Implemented; device QA pending | Habit Lock after any missed daily habit; selected apps and next-day duration; Focus Schedule with weekday and overnight windows. Local accessibility service requires opt-in, no in-app pause; not tamper-proof. |
+| Activity Mapper | Implemented; device QA pending | Add/edit/delete persistent local activity–category–subcategory mappings; suggestions from logged history; mapping first, Groq fallback, exact custom report labels. |
 | Sidebar | Implemented | Navigation includes calendar, habits, Pomodoro, Live Log, reports, settings |
 | Pomodoro | Implemented | Focus 20 min, break 5 min, change durations, pause/reset/resume, timestamp-based timer; right-side-first depletion |
 | Live Log | Implemented, device QA needed | Activity name/start/stop, measured duration logged, stored timestamp, optional Android notification and stop deep link |
