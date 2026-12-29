@@ -2,6 +2,11 @@
 
 This records notable Chronos application changes from repository history. Code is the source of truth; a listed feature does not imply verified hardware behavior. No application version bump is required for documentation-only changes.
 
+## v1.0.14 — Play internal testing preparation (unreleased)
+
+- Added a separate, affirmative App Lock accessibility disclosure before opening Android Settings. Declining leaves accessibility access disabled; no screen contents are collected. Chronos is not designated as a disability accessibility tool.
+- Play App Signing, upload key and internal track still require the developer account and review.
+
 ## v1.0.13
 
 - Added Activity Mapper in the sidebar: create, edit, delete local activity mappings with category and custom subcategory. Suggestions from existing logs and remembered categories. Mapping takes priority on all auto-categorization paths; mapped simple statements work offline, mixed statements send unmatched items to Groq, complex language still uses Groq for extraction. Existing activities are not retroactively changed.

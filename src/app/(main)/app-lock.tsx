@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useState } from 'react';
-import { AppState,Pressable,View,TextInput,ScrollView } from 'react-native';
+import { Alert,AppState,Pressable,View,TextInput,ScrollView } from 'react-native';
 import { appLockNative } from '../../../modules/chronos-app-lock';
 import { C,Action,Panel,Txt,Icon,ErrorText,styles } from '../../components/ui';
 import { TimeWheel } from '../../components/TimeWheel';
@@ -55,6 +55,13 @@ export default function AppLock(){
    await load();setMessage(state?.permissionEnabled?'Rule saved.':'Rule saved. Enable Android access to enforce it.');
   }catch(e){setError(String(e));}finally{setBusy(false);}
  }
+ function requestAndroidAccess(){
+  if(!appLockNative)return;
+  Alert.alert('Allow App Lock accessibility access?',
+   'Chronos uses Android Accessibility to identify the app currently in the foreground, even when Chronos is not open. It compares the app package name with your locally saved lock rules and returns you to Home when a selected app is restricted. Chronos does not read screen content or send these app identifiers to a server. You can decline or revoke access in Android Settings.',
+   [{text:'Not now',style:'cancel'},{text:'I agree, continue',onPress:()=>void appLockNative?.openSettings().catch(e=>setError(String(e)))}],
+   {cancelable:true});
+ }
  const visible=apps.filter(a=>selected.includes(a.packageName)||a.label.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>Number(selected.includes(b.packageName))-Number(selected.includes(a.packageName))||a.label.localeCompare(b.label));
  return <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
   <Txt style={styles.title}>App Lock</Txt>
@@ -71,7 +78,7 @@ export default function AppLock(){
    <Panel>
     <View style={styles.row}><Txt style={styles.heading}>Android access</Txt><Txt style={{color:state?.permissionEnabled?'#83d6ab':C.red,fontSize:12,fontWeight:'700'}}>{state?.permissionEnabled?'Enabled':'Not enabled'}</Txt></View>
     <Txt muted style={{fontSize:12}}>Chronos checks only the foreground app package against your saved rules. It does not read screen content or send app usage data. You can revoke this access in Android Settings.</Txt>
-    {!state?.permissionEnabled&&<Action label="Enable Android access" icon="settings-outline" secondary onPress={()=>void appLockNative?.openSettings().catch(e=>setError(String(e)))}/>}
+    {!state?.permissionEnabled&&<Action label="Enable Android access" icon="settings-outline" secondary onPress={requestAndroidAccess}/>}
    </Panel>
    {active&&<Panel style={{borderColor:C.red}}><Txt style={{color:C.red,fontWeight:'700'}}>Lock window active</Txt><Txt muted>{state?.permissionEnabled?'The configured apps are restricted. You can edit this rule after its window ends.':'Enable Android access to enforce this active window.'}</Txt></Panel>}
    {ready&&<View key={mode+wheelKey} style={{gap:15,opacity:active ? 0.6 : 1}} pointerEvents={active?'none':'auto'}>
