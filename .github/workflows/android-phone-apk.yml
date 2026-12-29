@@ -1,7 +1,7 @@
 name: Chronos Android phone APK
 on:
   push:
-    branches: ['build/android-apk']
+    branches: ['build/android-apk', 'build/phone-preview-v1.0.13']
   workflow_dispatch:
 permissions:
   contents: read
