@@ -53,5 +53,32 @@ class ActivityTargetTest(unittest.TestCase):
         title=ET.Element('node',{'text':'Coding','bounds':'[217,2130][928,2074]'})
         self.assertIsNone(smoke.visible_activity([self.viewport,title],'Coding'))
 
+class ScrollVisibilityTest(unittest.TestCase):
+    def setUp(self):
+        self.viewport=ET.Element('node',{'class':'android.widget.ScrollView','scrollable':'true','bounds':'[0,315][1080,2074]'})
+
+    def button(self,bounds):
+        return ET.SubElement(self.viewport,'node',{'text':'Start tracking','bounds':bounds})
+
+    def test_hidden_button_rejected_for_tap_and_scroll(self):
+        hidden=self.button('[44,2100][1036,2280]')
+        nodes=list(self.viewport.iter('node'))
+        self.assertIsNone(smoke.matching_node(nodes,'Start tracking',exact=True,visible=True))
+        self.assertFalse(smoke.visible_target(nodes,hidden))
+
+    def test_visible_button_accepted(self):
+        button=self.button('[44,1900][1036,2014]')
+        nodes=list(self.viewport.iter('node'))
+        self.assertIs(smoke.matching_node(nodes,'Start tracking',exact=True,visible=True),button)
+
+    def test_nested_scroll_view_clips_targets(self):
+        nested=ET.SubElement(self.viewport,'node',{'class':'android.widget.ScrollView','bounds':'[0,400][1080,900]'})
+        button=ET.SubElement(nested,'node',{'text':'Start tracking','bounds':'[44,920][1036,1030]'})
+        self.assertFalse(smoke.visible_target(list(self.viewport.iter('node')),button))
+
+    def test_nav_button_outside_scroll_is_valid(self):
+        nav=ET.Element('node',{'text':'Today','bounds':'[20,2100][200,2280]'})
+        self.assertIs(smoke.matching_node([self.viewport,nav],'Today',exact=True,visible=True),nav)
+
 if __name__=='__main__':
     unittest.main()

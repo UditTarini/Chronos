@@ -42,38 +42,67 @@ def snapshot():
         time.sleep(2)
         return snapshot()
     return nodes
-def wait_node(label=None, klass=None, timeout=60, exact=False):
-    end=time.monotonic()+timeout
-    while time.monotonic()<end:
-        try:
-            for n in snapshot():
-                texts=[n.get('text',''),n.get('content-desc','')]
-                if (label is None or any(t == label or (not exact and label in t) for t in texts)) and (klass is None or n.get('class')==klass):
-                    return n
-        except (subprocess.CalledProcessError, ET.ParseError):
-            pass
-        time.sleep(1)
-    raise AssertionError(f'UI element not found: {label or klass}')
-def tap(label=None, klass=None, exact=False):
-    n=wait_node(label,klass,exact=exact)
-    x1,y1,x2,y2=map(int,re.findall(r'\d+',n.get('bounds','')))
-    adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
-    time.sleep(.5)
-def scroll_to(label, max_swipes=5, klass=None):
-    def visible():
-        return any(label in (n.get('text','')+' '+n.get('content-desc','')) and (klass is None or n.get('class')==klass) for n in snapshot())
-    if visible(): return
-    for start_y,end_y in [('1900','700'),('700','1900')]:
-        for _ in range(max_swipes):
-            adb('shell','input','swipe','500',start_y,'500',end_y,'370')
-            time.sleep(.4)
-            if visible(): return
-    raise AssertionError(f'Could not scroll to {label}')
 def node_bounds(node):
     values=list(map(int,re.findall(r'-?\d+',node.get('bounds',''))))
     if len(values)==4 and values[0]<values[2] and values[1]<values[3]:
         return values
     return None
+
+def visible_target(nodes, node):
+    # UIAutomator sometimes exposes off-screen descendants with bounds
+    # beneath the navigation bar. A tap must hit inside every scroll ancestor.
+    bounds=node_bounds(node)
+    if bounds is None:
+        return False
+    x1,y1,x2,y2=bounds
+    x,y=(x1+x2)//2,(y1+y2)//2
+    parents={child:parent for parent in nodes for child in parent if child.tag=='node'}
+    parent=parents.get(node)
+    while parent is not None:
+        if parent.get('class')=='android.widget.ScrollView' or parent.get('scrollable')=='true':
+            viewport=node_bounds(parent)
+            if viewport is None:
+                return False
+            left,top,right,bottom=viewport
+            if not (left<=x<right and top<=y<bottom):
+                return False
+        parent=parents.get(parent)
+    return True
+
+def matching_node(nodes, label=None, klass=None, exact=False, visible=False):
+    for n in nodes:
+        texts=[n.get('text',''),n.get('content-desc','')]
+        if (label is None or any(t == label or (not exact and label in t) for t in texts)) and (klass is None or n.get('class')==klass):
+            if not visible or visible_target(nodes,n):
+                return n
+    return None
+
+def wait_node(label=None, klass=None, timeout=60, exact=False, visible=False):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        try:
+            n=matching_node(snapshot(),label,klass,exact,visible)
+            if n is not None:
+                return n
+        except (subprocess.CalledProcessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise AssertionError(f'UI element not found: {label or klass}')
+def tap(label=None, klass=None, exact=False):
+    n=wait_node(label,klass,exact=exact,visible=True)
+    x1,y1,x2,y2=node_bounds(n)
+    adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+    time.sleep(.5)
+def scroll_to(label, max_swipes=5, klass=None, exact=False):
+    def visible():
+        return matching_node(snapshot(),label,klass,exact,visible=True) is not None
+    if visible(): return
+    for start_y,end_y in [('1750','700'),('700','1750')]:
+        for _ in range(max_swipes):
+            adb('shell','input','swipe','500',start_y,'500',end_y,'370')
+            time.sleep(.4)
+            if visible(): return
+    raise AssertionError(f'Could not scroll to {label}')
 
 def visible_activity(nodes, title):
     # Accessibility can report off-screen children behind the bottom nav.
@@ -408,7 +437,9 @@ def main():
     adb('shell','input','text','Cooking')
     adb('shell','input','keyevent','4')
     tap('Personal',exact=True)
-    scroll_to('Start tracking')
+    scroll_to('Start tracking',exact=True)
+    shot('12b-live-log-ready')
+    (ART/'12b-live-log-ready.xml').write_text((ART/'latest.xml').read_text())
     tap('Start tracking',exact=True)
     scroll_to('Recording activity')
     check('Recording activity')

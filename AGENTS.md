@@ -19,10 +19,10 @@ These repository-specific instructions apply to every coding agent working on Ch
 
 ## Build monitoring and repair (owner preference)
 
-- After initiating any Chronos GitHub Actions build, actively monitor the run(s) for that commit every five minutes, for up to 30 minutes from the first build start. Do not end the active coding task while a build is running inside that window.
+- After initiating any Chronos GitHub Actions build, actively monitor the run(s) for that commit every five minutes, for up to 30 minutes from each build start. Do not end the active coding task while a build is running inside that window.
 - Stop monitoring immediately when all required workflows succeed; report the verified result and, when applicable, the actual APK artifact link.
-- If a workflow fails, inspect the failed step, logs and available screenshots/artifacts. Fix the root cause, run relevant regression checks, push the correction on the same authorized branch, and monitor the replacement run within the remaining window. Do not skip or weaken tests to make the build pass.
-- Limit automatic repair to three attempts per monitoring session; stop on success, the 30-minute limit, exhausted retries, or an unresolved permission/credential blocker. Report the latest run URL, status, fixes attempted and any remaining blocker. Never claim a successful build that is still running.
+- If a workflow fails, inspect the failed step, logs and available screenshots/artifacts. Fix the root cause, run relevant regression checks, push the correction on the same authorized branch, and restart the 30-minute timer at zero for the replacement run. Do not skip or weaken tests to make the build pass.
+- Limit automatic repair to three attempts per monitoring session; stop on success, when a single build reaches its own 30-minute limit while still running, exhausted retries, or an unresolved permission/credential blocker. Report the latest run URL, status, fixes attempted and any remaining blocker. Never claim a successful build that is still running.
 - This is an active agent-session workflow, not an always-on background webhook. Do not promise monitoring after the agent session ends unless a separately configured service can actually provide it.
 
 ## Product guardrails
