@@ -80,5 +80,20 @@ class ScrollVisibilityTest(unittest.TestCase):
         nav=ET.Element('node',{'text':'Today','bounds':'[20,2100][200,2280]'})
         self.assertIs(smoke.matching_node([self.viewport,nav],'Today',exact=True,visible=True),nav)
 
+class TimerOcrTest(unittest.TestCase):
+    def test_live_timer_requires_running_activity_and_valid_time(self):
+        lines=[('Cooking',(0,0,50,40)),('Recording activity',(0,60,200,100)),('00:01:18',(0,100,300,160))]
+        self.assertEqual(smoke.live_timer_seconds(lines),78)
+        self.assertIsNone(smoke.live_timer_seconds(lines[1:]))
+        self.assertIsNone(smoke.live_timer_seconds(lines[:2]+[('00:60:18',(0,100,300,160))]))
+
+    def test_ocr_word_groups_use_screen_coordinates(self):
+        tsv='level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+        tsv+='5\t1\t1\t1\t1\t1\t480\t2000\t80\t40\t95\tStop\n'
+        tsv+='5\t1\t1\t1\t1\t2\t570\t2000\t25\t40\t95\t&\n'
+        tsv+='5\t1\t1\t1\t1\t3\t610\t2000\t60\t40\t95\tLog\n'
+        self.assertEqual(smoke.ocr_phrase(smoke.ocr_lines(tsv),'Stop & Log'),(480,2000,670,2040))
+        self.assertIsNone(smoke.ocr_phrase(smoke.ocr_lines(tsv),'Log time'))
+
 if __name__=='__main__':
     unittest.main()

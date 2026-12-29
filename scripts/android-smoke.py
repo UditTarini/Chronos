@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Smoke test a clean Chronos install using an actual running Android emulator."""
-import os, re, subprocess, time, xml.etree.ElementTree as ET
+import csv, io, os, re, subprocess, time, xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from pathlib import Path
 PKG='com.chronos.timetracker'
@@ -24,10 +24,22 @@ def launcher_anr_close(nodes):
 
 def snapshot():
     global launcher_anr_recoveries
-    adb('shell','uiautomator','dump','/sdcard/chronos-ui.xml')
-    raw=adb('shell','cat','/sdcard/chronos-ui.xml')
+    # A dump can time out with exit code 0 and leave the old XML untouched.
+    # Remove it first so no test can accidentally use a previous screen.
+    remote='/sdcard/chronos-ui.xml'
+    for attempt in range(2):
+        adb('shell','rm','-f',remote)
+        result=adb('shell','uiautomator','dump',remote)
+        try:
+            raw=adb('shell','cat',remote)
+            nodes=list(ET.fromstring(raw).iter('node'))
+            break
+        except (subprocess.CalledProcessError,ET.ParseError):
+            print(f'UI snapshot unavailable ({attempt+1}/2): {result.strip()}',flush=True)
+            if attempt==1:
+                raise
+            time.sleep(.5)
     (ART/'latest.xml').write_text(raw)
-    nodes=list(ET.fromstring(raw).iter('node'))
     close=launcher_anr_close(nodes)
     if close is not None:
         if launcher_anr_recoveries>=LAUNCHER_ANR_LIMIT:
@@ -144,6 +156,71 @@ def check_coding_times():
 def shot(name):
     with open(ART/(name+'.png'),'wb') as f:
         subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=True)
+def ocr_lines(tsv):
+    """Group OCR words by line, keeping their screenshot coordinates."""
+    groups={}
+    for row in csv.DictReader(io.StringIO(tsv),delimiter='\t'):
+        if row.get('level')!='5' or not row.get('text','').strip():
+            continue
+        key=tuple(row[k] for k in ('page_num','block_num','par_num','line_num'))
+        x,y,w,h=(int(row[k]) for k in ('left','top','width','height'))
+        groups.setdefault(key,[]).append((row['text'],x,y,x+w,y+h))
+    return [(' '.join(w[0] for w in words),
+             (min(w[1] for w in words),min(w[2] for w in words),
+              max(w[3] for w in words),max(w[4] for w in words))) for words in groups.values()]
+
+def ocr_phrase(lines,phrase):
+    pattern=r'(?<!\w)'+re.escape(phrase)+r'(?!\w)'
+    return next((bounds for text,bounds in lines if re.search(pattern,text,re.I)),None)
+
+def live_timer_seconds(lines,title='Cooking'):
+    if ocr_phrase(lines,'Recording activity') is None or ocr_phrase(lines,title) is None:
+        return None
+    for text,_ in lines:
+        m=re.fullmatch(r'(\d+):(\d{2}):(\d{2})',text.strip())
+        if m:
+            h,minute,sec=map(int,m.groups())
+            if minute<60 and sec<60:
+                return h*3600+minute*60+sec
+    return None
+
+def screenshot_lines(name):
+    # Continuous timer rendering can prevent UIAutomator's idle wait. Read
+    # pixels from a NEW screenshot instead of accepting stale accessibility XML.
+    shot(name)
+    source=ART/(name+'.png')
+    processed=ART/(name+'-ocr.png')
+    subprocess.run(['convert',str(source),'-alpha','off','-colorspace','gray','-threshold','63%','-negate',str(processed)],check=True)
+    result=subprocess.run(['tesseract',str(processed),'stdout','--psm','11','tsv'],check=True,capture_output=True,text=True)
+    lines=ocr_lines(result.stdout)
+    (ART/(name+'-ocr.txt')).write_text('\n'.join(text for text,_ in lines))
+    return lines
+
+def wait_live_timer(name,timeout=40):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        lines=screenshot_lines(name)
+        elapsed=live_timer_seconds(lines)
+        if elapsed is not None:
+            return elapsed
+        time.sleep(1)
+    raise AssertionError('Fresh screenshot did not show running Cooking timer: '+name)
+
+def tap_ocr(phrase,name,scroll=False,timeout=35):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        lines=screenshot_lines(name)
+        bounds=ocr_phrase(lines,phrase)
+        if bounds is not None:
+            x1,y1,x2,y2=bounds
+            adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+            time.sleep(.5)
+            return
+        if scroll:
+            adb('shell','input','swipe','500','1750','500','700','450')
+        time.sleep(1)
+    raise AssertionError('Fresh screenshot did not show control: '+phrase)
+
 def check(label):
     wait_node(label)
     print('PASS:',label,flush=True)
@@ -419,8 +496,8 @@ def main():
     tap('Pomodoro',exact=True)
     check('20:00')
     tap('Start',exact=True)
-    check('Pause')
-    tap('Pause',exact=True)
+    tap_ocr('Pause','12a-pomodoro-running')
+    print('PASS: Pause control visible while Pomodoro runs',flush=True)
     check('Resume')
     tap('Break',exact=True)
     check('05:00')
@@ -441,25 +518,16 @@ def main():
     shot('12b-live-log-ready')
     (ART/'12b-live-log-ready.xml').write_text((ART/'latest.xml').read_text())
     tap('Start tracking',exact=True)
-    scroll_to('Recording activity')
-    check('Recording activity')
-    def elapsed_seconds():
-        for n in snapshot():
-            m=re.fullmatch(r'(\d+):(\d{2}):(\d{2})',n.get('text',''))
-            if m:
-                h,minute,sec=map(int,m.groups())
-                return h*3600+minute*60+sec
-        raise AssertionError('Live Log elapsed time not visible')
-    before=elapsed_seconds()
+    before=wait_live_timer('12c-live-log-running')
+    print(f'PASS: Live Log running before restart ({before}s)',flush=True)
     adb('shell','input','keyevent','3')
     time.sleep(3)
     adb('shell','am','force-stop',PKG)
     link('live-log')
-    check('Recording activity')
-    assert elapsed_seconds()>=before+3,'Live Log forgot elapsed time in background'
-    shot('13-live-log-restored')
-    scroll_to('Stop & Log')
-    tap('Stop & Log',exact=True)
+    after=wait_live_timer('13-live-log-restored')
+    assert after>=before+3,f'Live Log forgot elapsed time in background: before={before}s, after={after}s'
+    print(f'PASS: Restored running timer advanced from {before}s to {after}s',flush=True)
+    tap_ocr('Stop & Log','13b-live-log-stop',scroll=True)
     scroll_to('Activity logged')
     check('Activity logged')
     check('Cooking')

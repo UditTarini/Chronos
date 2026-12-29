@@ -36,6 +36,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
+      - name: Install screenshot OCR tools
+        run: |
+          if ! command -v tesseract >/dev/null || ! command -v convert >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y tesseract-ocr imagemagick
+          fi
+          tesseract --version
       - name: Launch emulator and exercise Chronos
         uses: reactivecircus/android-emulator-runner@v2
         with:
